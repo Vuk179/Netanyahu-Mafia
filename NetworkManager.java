@@ -1,4 +1,5 @@
-package com.example.mafia;
+package com.example.mafia;   // ← Make sure this matches your actual package name
+
 import android.content.Context;
 import android.net.wifi.WifiManager;
 import android.text.format.Formatter;
@@ -15,9 +16,10 @@ public class NetworkManager {
     private BufferedReader in;
     private boolean isHost = false;
     private int port = 8080;
+    private List<Player> players = new ArrayList<>();
 
     public interface MessageListener {
-        void onMessageReceived(String message);
+        void onMessageReceived(String type, String data);
     }
 
     private MessageListener listener;
@@ -41,19 +43,20 @@ public class NetworkManager {
         }
     }
 
-    // HOST: Start server
+    // ==================== HOST ====================
     public void startServer(Context context, String username) {
         isHost = true;
+        players.add(new Player(username, true));
+
         new Thread(() -> {
             try {
                 serverSocket = new ServerSocket(port);
                 String ip = getLocalIpAddress(context);
-                System.out.println("Server started at " + ip + ":" + port);
+                System.out.println("✅ SERVER STARTED at " + ip + ":" + port);
 
                 while (true) {
-                    Socket client = serverSocket.accept();
-                    System.out.println("Player joined from " + client.getInetAddress());
-                    // For now just print
+                    Socket clientSocket = serverSocket.accept();
+                    new ClientHandler(clientSocket).start();
                 }
             } catch (IOException e) {
                 e.printStackTrace();
@@ -61,7 +64,7 @@ public class NetworkManager {
         }).start();
     }
 
-    // CLIENT: Join server
+    // ==================== CLIENT ====================
     public void joinGame(String hostIp, int port, String username) {
         new Thread(() -> {
             try {
@@ -69,12 +72,15 @@ public class NetworkManager {
                 out = new PrintWriter(socket.getOutputStream(), true);
                 in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
 
-                out.println("JOIN|" + username);
+                sendMessage("JOIN", username);
 
                 String line;
                 while ((line = in.readLine()) != null) {
                     if (listener != null) {
-                        listener.onMessageReceived(line);
+                        String[] parts = line.split("\\|", 2);
+                        String type = parts[0];
+                        String data = parts.length > 1 ? parts[1] : "";
+                        listener.onMessageReceived(type, data);
                     }
                 }
             } catch (IOException e) {
@@ -83,9 +89,36 @@ public class NetworkManager {
         }).start();
     }
 
-    public void sendMessage(String message) {
+    public void sendMessage(String type, String data) {
         if (out != null) {
-            out.println(message);
+            out.println(type + "|" + data);
+        }
+    }
+
+    // Inner class for handling clients
+    private class ClientHandler extends Thread {
+        private final Socket clientSocket;
+
+        public ClientHandler(Socket socket) {
+            this.clientSocket = socket;
+        }
+
+        public void run() {
+            try {
+                BufferedReader reader = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    System.out.println("Received from client: " + line);
+                    if (line.startsWith("JOIN|")) {
+                        String username = line.substring(5);
+                        if (listener != null) {
+                            listener.onMessageReceived("JOIN", username);
+                        }
+                    }
+                }
+            } catch (IOException e) {
+                e.printStackTrace();
+            }
         }
     }
 }

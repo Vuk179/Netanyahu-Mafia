@@ -23,23 +23,28 @@ public class JoinActivity extends AppCompatActivity {
         btnJoinGame.setOnClickListener(v -> {
             String code = etRoomCode.getText().toString().trim().toUpperCase();
 
-            if (code.isEmpty()) {
-                Toast.makeText(this, "Please enter room code", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-            if (code.length() != 6) {
+            if (code.isEmpty() || code.length() != 6) {
                 Toast.makeText(this, "Room code must be 6 characters", Toast.LENGTH_SHORT).show();
                 return;
             }
 
-            Toast.makeText(this, "Trying to join room: " + code, Toast.LENGTH_SHORT).show();
+            // For testing with 2 phones - ask for Host IP
+            android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this);
+            builder.setTitle("Enter Host IP");
+            final EditText input = new EditText(this);
+            input.setText("192.168.1."); // pre-fill common start
+            builder.setView(input);
 
-            // For now we simulate connection (real connection coming soon)
-            // In real version we would convert code to IP, but for testing we use a fixed test
-            NetworkManager.getInstance().joinGame("192.168.1.100", 8080, username);   // placeholder IP
+            builder.setPositiveButton("Connect", (dialog, which) -> {
+                String hostIp = input.getText().toString().trim();
+                if (!hostIp.isEmpty()) {
+                    Toast.makeText(this, "Connecting to " + hostIp + ":8080...", Toast.LENGTH_LONG).show();
+                    NetworkManager.getInstance().joinGame(hostIp, 8080, getIntent().getStringExtra("username"));
+                }
+            });
 
-            Toast.makeText(this, "Connection attempt started...\n(Check Logcat for messages)", Toast.LENGTH_LONG).show();
+            builder.setNegativeButton("Cancel", null);
+            builder.show();
         });
     }
 }

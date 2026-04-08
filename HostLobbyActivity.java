@@ -1,13 +1,13 @@
 package com.example.mafia;
 
-
-import android.content.ClipData;
-import android.content.ClipboardManager;
+import android.content.Intent;   // ← Add this line
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import java.util.Random;
 
 public class HostLobbyActivity extends AppCompatActivity {
@@ -58,12 +58,31 @@ public class HostLobbyActivity extends AppCompatActivity {
             tvPlayers.append("\n• Player2 (Joined)");
         });
 
-        btnGameSettings.setOnClickListener(v -> {
-            Toast.makeText(this, "Game Settings - Coming soon", Toast.LENGTH_SHORT).show();
-        });
-
         btnStartGame.setOnClickListener(v -> {
-            Toast.makeText(this, "Game would start here", Toast.LENGTH_LONG).show();
+            String username = getIntent().getStringExtra("username");
+
+            Intent intent = new Intent(HostLobbyActivity.this, GameActivity.class);
+            intent.putExtra("username", username);
+            intent.putExtra("isHost", true);        // Host flag
+            startActivity(intent);
+        });
+        // Listen for messages from connected players
+        NetworkManager.getInstance().setMessageListener((type, data) -> {
+            runOnUiThread(() -> {
+                if (type.equals("JOIN")) {
+                    tvPlayers.append("\n• " + data + " (Joined)");
+                    Toast.makeText(this, data + " joined the game!", Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+        // Listen for players joining
+        NetworkManager.getInstance().setMessageListener((type, data) -> {
+            runOnUiThread(() -> {
+                if (type.equals("JOIN")) {
+                    tvPlayers.append("\n• " + data + " (Joined)");
+                    Toast.makeText(HostLobbyActivity.this, data + " has joined the game!", Toast.LENGTH_SHORT).show();
+                }
+            });
         });
     }
     // Generate 6 character room code
