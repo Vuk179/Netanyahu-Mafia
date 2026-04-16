@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="32dp"
+    android:background="#1E1E1E">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Join Game"
+        android:textSize="36sp"
+        android:textColor="#FFFFFF"
+        android:textStyle="bold"
+        android:layout_marginBottom="60dp"/>
+
+    <EditText
+        android:id="@+id/et_host_ip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Enter Host IP (e.g. 192.168.1.105)"
+        android:textSize="18sp"
+        android:padding="16dp"
+        android:background="#333333"
+        android:textColor="#FFFFFF"
+        android:textColorHint="#AAAAAA"
+        android:layout_marginBottom="40dp"/>
+
+    <Button
+        android:id="@+id/btn_join_game"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="JOIN GAME"
+        android:textSize="22sp"
+        android:padding="18dp"
+        android:layout_marginBottom="16dp"/>
+
+    <Button
+        android:id="@+id/btn_enter_game"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="ENTER GAME"
+        android:textSize="22sp"
+        android:padding="18dp"
+        android:visibility="gone"/>
+
+</LinearLayout>

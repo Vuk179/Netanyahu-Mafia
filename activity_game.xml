@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="#1E1E1E"
+        android:padding="16dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="The Game"
+            android:textSize="36sp"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:layout_marginBottom="30dp"
+            android:layout_gravity="center_horizontal"/>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Players in Game"
+            android:textSize="22sp"
+            android:textColor="#FFFFFF"
+            android:layout_marginBottom="16dp"/>
+
+        <LinearLayout
+            android:id="@+id/players_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"/>
+        <!-- Current Player -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="#333333"
+            android:padding="20dp"
+            android:gravity="center_horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="You are playing as:"
+                android:textSize="16sp"
+                android:textColor="#AAAAAA"/>
+
+            <TextView
+                android:id="@+id/tv_my_username"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Your Username"
+                android:textSize="26sp"
+                android:textColor="#4CAF50"
+                android:textStyle="bold"
+                android:layout_marginTop="8dp"/>
+        </LinearLayout>
+
+        <!-- Vote Counter -->
+        <TextView
+            android:id="@+id/tv_vote_count"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Votes for Night: 0 / ?"
+            android:textSize="20sp"
+            android:textColor="#4CAF50"
+            android:background="#222222"
+            android:padding="16dp"
+            android:gravity="center"
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="16dp"/>
+
+        <!-- Voting Button -->
+        <Button
+            android:id="@+id/btn_vote_night"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="VOTE FOR NIGHT"
+            android:textSize="20sp"
+            android:padding="18dp"
+            android:layout_marginBottom="20dp"/>
+
+
+
+    </LinearLayout>
+</ScrollView>
