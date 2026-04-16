@@ -25,12 +25,12 @@ public class HostLobbyActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_host_lobby);
 
-        tvRoomCode = findViewById(R.id.tv_room_code);
-        tvPlayers = findViewById(R.id.tv_players);
-        btnCopyCode = findViewById(R.id.btn_copy_code);
-        btnGameSettings = findViewById(R.id.btn_game_settings);
-        btnStartGame = findViewById(R.id.btn_start_game);
-        Button btnSimulateJoin = findViewById(R.id.btn_simulate_join);   // new line
+        TextView tvRoomCode = findViewById(R.id.tv_room_code);
+        TextView tvPlayers = findViewById(R.id.tv_players);
+        Button btnCopyCode = findViewById(R.id.btn_copy_code);
+        Button btnGameSettings = findViewById(R.id.btn_game_settings);
+        Button btnSimulateJoin = findViewById(R.id.btn_simulate_join);
+        Button btnStartGame = findViewById(R.id.btn_start_game);
 
         String username = getIntent().getStringExtra("username");
 
@@ -40,7 +40,6 @@ public class HostLobbyActivity extends AppCompatActivity {
 
         tvRoomCode.setText("Room Code:\n" + roomCode + "\n\nIP: " + ip + ":8080\nHost: " + username);
 
-        // Start the server
         nm.startServer(this, username);
 
         tvPlayers.setText("Connected Players:\n• " + username + " (Host)");
@@ -53,34 +52,32 @@ public class HostLobbyActivity extends AppCompatActivity {
         });
 
         btnSimulateJoin.setOnClickListener(v -> {
-            // Simulate another player joining
             Toast.makeText(this, "Simulated player joined!", Toast.LENGTH_SHORT).show();
-            tvPlayers.append("\n• Player2 (Joined)");
+            tvPlayers.append("\n• Player" + (tvPlayers.getText().toString().split("\n").length) + " (Joined)");
+        });
+
+        btnGameSettings.setOnClickListener(v -> {
+            Intent intent = new Intent(this, GameSettingsActivity.class);
+            startActivity(intent);
         });
 
         btnStartGame.setOnClickListener(v -> {
-            String username = getIntent().getStringExtra("username");
+
+
+            // Broadcast start to all joined players (basic version)
+            NetworkManager.getInstance().sendMessage("START_GAME", username);
 
             Intent intent = new Intent(HostLobbyActivity.this, GameActivity.class);
             intent.putExtra("username", username);
-            intent.putExtra("isHost", true);        // Host flag
+            intent.putExtra("isHost", true);
             startActivity(intent);
-        });
-        // Listen for messages from connected players
-        NetworkManager.getInstance().setMessageListener((type, data) -> {
-            runOnUiThread(() -> {
-                if (type.equals("JOIN")) {
-                    tvPlayers.append("\n• " + data + " (Joined)");
-                    Toast.makeText(this, data + " joined the game!", Toast.LENGTH_SHORT).show();
-                }
-            });
         });
         // Listen for players joining
         NetworkManager.getInstance().setMessageListener((type, data) -> {
             runOnUiThread(() -> {
                 if (type.equals("JOIN")) {
                     tvPlayers.append("\n• " + data + " (Joined)");
-                    Toast.makeText(HostLobbyActivity.this, data + " has joined the game!", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, data + " has joined the game!", Toast.LENGTH_SHORT).show();
                 }
             });
         });

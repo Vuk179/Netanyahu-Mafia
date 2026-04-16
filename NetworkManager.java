@@ -96,6 +96,7 @@ public class NetworkManager {
     }
 
     // Inner class for handling clients
+    // Inner class for handling clients on host
     private class ClientHandler extends Thread {
         private final Socket clientSocket;
 
@@ -109,8 +110,10 @@ public class NetworkManager {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     System.out.println("Received from client: " + line);
+
                     if (line.startsWith("JOIN|")) {
                         String username = line.substring(5);
+                        // Notify Host Lobby
                         if (listener != null) {
                             listener.onMessageReceived("JOIN", username);
                         }

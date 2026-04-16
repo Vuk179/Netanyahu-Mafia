@@ -1,15 +1,21 @@
-package com.example.mafia;   // ← Change to your actual package name
+package com.example.mafia;
 
 import android.os.Bundle;
-import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public class GameActivity extends AppCompatActivity {
 
     private LinearLayout playersContainer;
     private TextView tvMyUsername;
+
+    private List<String> playerNames = new ArrayList<>();
+    private Role myRole;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -26,32 +32,49 @@ public class GameActivity extends AppCompatActivity {
             tvMyUsername.setText(myUsername);
         }
 
-        // For now, add fake players (we will replace with real list later)
-        addPlayerToList("Player2895 (Host)");
-        addPlayerToList("CoolGuy123");
-        addPlayerToList("NightKiller");
-        addPlayerToList("DoctorWho");
+        // For now we use fake players - later we'll receive real list from host
+        playerNames.add("HostPlayer");
+        playerNames.add(myUsername != null ? myUsername : "You");
+        playerNames.add("Player2");
+        playerNames.add("Player3");
 
-        // If this player is NOT the host, hide host-only buttons later
-        if (!isHost) {
-            // We can hide buttons here in future
+        // Assign roles only when game starts (balanced)
+        assignRoles();
+
+        refreshPlayerList();
+    }
+
+    private void assignRoles() {
+        Collections.shuffle(playerNames);
+
+        // Simple random roles (1 Mafia, rest Citizens for now)
+        if (!playerNames.isEmpty()) {
+            myRole = new Role("Citizen"); // default
+            // Host gets to know his role
+            if (getIntent().getBooleanExtra("isHost", false)) {
+                Toast.makeText(this, "Roles assigned! You are " + myRole.getName(), Toast.LENGTH_LONG).show();
+            }
         }
     }
 
-    private void addPlayerToList(String playerName) {
-        TextView tv = new TextView(this);
-        tv.setText(playerName);
-        tv.setTextSize(18);
-        tv.setTextColor(0xFFFFFFFF);
-        tv.setBackgroundColor(0xFF333333);
-        tv.setPadding(40, 40, 40, 40);
+    private void refreshPlayerList() {
+        playersContainer.removeAllViews();
 
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.setMargins(0, 0, 0, 12);
-        tv.setLayoutParams(params);
+        for (String name : playerNames) {
+            TextView tv = new TextView(this);
+            tv.setText(name);
+            tv.setTextSize(19);
+            tv.setTextColor(0xFFFFFFFF);
+            tv.setBackgroundColor(0xFF333333);
+            tv.setPadding(40, 40, 40, 40);
 
-        playersContainer.addView(tv);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.setMargins(0, 0, 0, 12);
+            tv.setLayoutParams(params);
+
+            playersContainer.addView(tv);
+        }
     }
 }
