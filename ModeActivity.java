@@ -21,7 +21,7 @@ public class ModeActivity extends AppCompatActivity {
         String username = getIntent().getStringExtra("username");
 
         btnHost.setOnClickListener(v -> {
-            Intent intent = new Intent(ModeActivity.this, LobbyActivity.class);
+            Intent intent = new Intent(ModeActivity.this, HostLobbyActivity.class);  // ← CHANGE THIS
             intent.putExtra("username", username);
             intent.putExtra("isHost", true);
             startActivity(intent);

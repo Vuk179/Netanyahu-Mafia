@@ -17,7 +17,8 @@ public class NetworkManager {
     private boolean isHost = false;
     private final int port = 8080;
 
-    private List<PrintWriter> clients = new ArrayList<>(); // For broadcasting
+    private List<PrintWriter> clients = new ArrayList<>();
+    private String hostIp;
 
     public interface MessageListener {
         void onMessageReceived(String type, String data);
@@ -44,6 +45,10 @@ public class NetworkManager {
         }
     }
 
+    public boolean isConnectedToHost() {
+        return socket != null && socket.isConnected();
+    }
+
     // ==================== HOST ====================
     public void startServer(Context context, String username) {
         isHost = true;
@@ -67,6 +72,7 @@ public class NetworkManager {
 
     // ==================== CLIENT ====================
     public void joinGame(String hostIp, String username) {
+        this.hostIp = hostIp;
         new Thread(() -> {
             try {
                 socket = new Socket(hostIp, port);
@@ -83,6 +89,7 @@ public class NetworkManager {
                     }
                 }
             } catch (IOException e) {
+                System.err.println("Failed to connect to host: " + e.getMessage());
                 e.printStackTrace();
             }
         }).start();
@@ -94,14 +101,23 @@ public class NetworkManager {
         }
     }
 
-    // Broadcast from host to all clients
-    private void broadcast(String type, String data) {
+    // Broadcast - works differently for HOST vs CLIENT
+    public void broadcast(String type, String data) {
         String message = type + "|" + data;
-        for (PrintWriter clientOut : clients) {
-            clientOut.println(message);
-        }
-        // Also notify local listener (host)
-        if (listener != null) listener.onMessageReceived(type, data);
+
+        new Thread(() -> {
+            if (isHost) {
+                // HOST: Send to all connected clients
+                for (PrintWriter clientOut : clients) {
+                    clientOut.println(message);
+                }
+                // Also notify local listener
+                if (listener != null) listener.onMessageReceived(type, data);
+            } else {
+                // CLIENT: Send to host (which will relay to all other clients)
+                sendMessage(type, data);
+            }
+        }).start();
     }
 
     private class ClientHandler extends Thread {
@@ -120,14 +136,39 @@ public class NetworkManager {
                 while ((line = reader.readLine()) != null) {
                     if (line.startsWith("JOIN|")) {
                         String username = line.substring(5);
-                        broadcast("JOIN", username);
+                        broadcastToAllClients("JOIN", username);
+                    } else if (line.startsWith("VOTE_END_DAY|")) {
+                        String voter = line.substring(13);
+                        broadcastToAllClients("VOTE_END_DAY", voter);
+                    } else if (line.startsWith("VOTE_SKIP|")) {
+                        String voter = line.substring(10);
+                        broadcastToAllClients("VOTE_SKIP", voter);
+                    } else if (line.startsWith("VOTE_ELIMINATE|")) {
+                        String voteData = line.substring(15);
+                        broadcastToAllClients("VOTE_ELIMINATE", voteData);
                     } else if (line.startsWith("START_GAME")) {
-                        broadcast("START_GAME", "");
+                        String playerList = line.substring(10).isEmpty() ? "" : line.substring(11);
+                        broadcastToAllClients("START_GAME", playerList);
+                    } else if (line.startsWith("PLAYER_ELIMINATED|")) {
+                        String eliminated = line.substring(18);
+                        broadcastToAllClients("PLAYER_ELIMINATED", eliminated);
                     }
                 }
             } catch (IOException e) {
                 e.printStackTrace();
             }
+        }
+    }
+
+    // Helper method for host to broadcast to all clients
+    private void broadcastToAllClients(String type, String data) {
+        String message = type + "|" + data;
+        for (PrintWriter clientOut : clients) {
+            clientOut.println(message);
+        }
+        // Also notify host's local listener
+        if (listener != null && isHost) {
+            listener.onMessageReceived(type, data);
         }
     }
 }

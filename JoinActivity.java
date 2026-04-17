@@ -6,12 +6,15 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
+import java.util.ArrayList;
 
 public class JoinActivity extends AppCompatActivity {
 
     private EditText etHostIp;
     private Button btnJoinGame;
     private Button btnEnterGame;
+    private String username;
+    private String hostIp;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -22,12 +25,12 @@ public class JoinActivity extends AppCompatActivity {
         btnJoinGame = findViewById(R.id.btn_join_game);
         btnEnterGame = findViewById(R.id.btn_enter_game);
 
-        String username = getIntent().getStringExtra("username");
+        username = getIntent().getStringExtra("username");
 
         btnEnterGame.setVisibility(Button.GONE);
 
         btnJoinGame.setOnClickListener(v -> {
-            String hostIp = etHostIp.getText().toString().trim();
+            hostIp = etHostIp.getText().toString().trim();
 
             if (hostIp.isEmpty()) {
                 Toast.makeText(this, "Enter the Host IP", Toast.LENGTH_SHORT).show();
@@ -36,19 +39,49 @@ public class JoinActivity extends AppCompatActivity {
 
             Toast.makeText(this, "Connecting to host " + hostIp + ":8080...", Toast.LENGTH_SHORT).show();
 
-            // IMPORTANT: Connect to the HOST IP (not your own)
+            // Set listener BEFORE joining
+            setupMessageListener();
+
+            // Connect to the HOST IP
             NetworkManager.getInstance().joinGame(hostIp, username);
 
             btnEnterGame.setVisibility(Button.VISIBLE);
-            btnEnterGame.setText("ENTER LOBBY");
+            btnEnterGame.setText("WAITING FOR GAME TO START...");
+            btnEnterGame.setEnabled(false);
         });
 
-        // This must be OUTSIDE the join button
         btnEnterGame.setOnClickListener(v -> {
-            Intent intent = new Intent(JoinActivity.this, LobbyActivity.class);
+            Intent intent = new Intent(JoinActivity.this, GameActivity.class);
             intent.putExtra("username", username);
             intent.putExtra("isHost", false);
             startActivity(intent);
+            finish();
+        });
+    }
+
+    private void setupMessageListener() {
+        NetworkManager.getInstance().setMessageListener((type, data) -> {
+            if (type.equals("START_GAME")) {
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "Game starting!", Toast.LENGTH_SHORT).show();
+
+                    // Parse player list from data
+                    ArrayList<String> players = new ArrayList<>();
+                    if (!data.isEmpty()) {
+                        String[] playerArray = data.split(",");
+                        for (String p : playerArray) {
+                            players.add(p.trim());
+                        }
+                    }
+
+                    Intent intent = new Intent(JoinActivity.this, GameActivity.class);
+                    intent.putExtra("username", username);
+                    intent.putExtra("isHost", false);
+                    intent.putStringArrayListExtra("players", players);
+                    startActivity(intent);
+                    finish();
+                });
+            }
         });
     }
 }

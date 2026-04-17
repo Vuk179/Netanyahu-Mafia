@@ -1,6 +1,6 @@
 package com.example.mafia;
 
-import android.content.Intent;   // ← Add this line
+import android.content.Intent;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.TextView;
@@ -8,6 +8,8 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 
 public class HostLobbyActivity extends AppCompatActivity {
@@ -17,29 +19,33 @@ public class HostLobbyActivity extends AppCompatActivity {
     private Button btnCopyCode;
     private Button btnGameSettings;
     private Button btnStartGame;
-
-    private String roomCode;
+    private String username;
+    private List<String> playerList = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_host_lobby);
 
-        TextView tvRoomCode = findViewById(R.id.tv_room_code);
-        TextView tvPlayers = findViewById(R.id.tv_players);
-        Button btnCopyCode = findViewById(R.id.btn_copy_code);
-        Button btnGameSettings = findViewById(R.id.btn_game_settings);
+        tvRoomCode = findViewById(R.id.tv_room_code);
+        tvPlayers = findViewById(R.id.tv_players);
+        btnCopyCode = findViewById(R.id.btn_copy_code);
+        btnGameSettings = findViewById(R.id.btn_game_settings);
         Button btnSimulateJoin = findViewById(R.id.btn_simulate_join);
-        Button btnStartGame = findViewById(R.id.btn_start_game);
+        btnStartGame = findViewById(R.id.btn_start_game);
 
-        String username = getIntent().getStringExtra("username");
+        username = getIntent().getStringExtra("username");
 
         NetworkManager nm = NetworkManager.getInstance();
         String ip = nm.getLocalIpAddress(this);
-        roomCode = generateRoomCode();
+        String roomCode = generateRoomCode();
 
         tvRoomCode.setText("Room Code:\n" + roomCode + "\n\nIP: " + ip + ":8080\nHost: " + username);
 
+        // Add host to player list
+        playerList.add(username);
+
+        // Start the server
         nm.startServer(this, username);
 
         tvPlayers.setText("Connected Players:\n• " + username + " (Host)");
@@ -62,27 +68,33 @@ public class HostLobbyActivity extends AppCompatActivity {
         });
 
         btnStartGame.setOnClickListener(v -> {
+            // Send player list with START_GAME
+            String playerListStr = String.join(",", playerList);
+            NetworkManager.getInstance().broadcast("START_GAME", playerListStr);
 
-
-            // Broadcast start to all joined players (basic version)
-            NetworkManager.getInstance().sendMessage("START_GAME", username);
-
+            // Host goes to game screen
             Intent intent = new Intent(HostLobbyActivity.this, GameActivity.class);
             intent.putExtra("username", username);
             intent.putExtra("isHost", true);
+            intent.putStringArrayListExtra("players", new ArrayList<>(playerList));
             startActivity(intent);
+            finish();
         });
+
         // Listen for players joining
         NetworkManager.getInstance().setMessageListener((type, data) -> {
             runOnUiThread(() -> {
                 if (type.equals("JOIN")) {
-                    tvPlayers.append("\n• " + data + " (Joined)");
-                    Toast.makeText(this, data + " has joined the game!", Toast.LENGTH_SHORT).show();
+                    if (!playerList.contains(data)) {
+                        playerList.add(data);
+                        tvPlayers.append("\n• " + data + " (Joined)");
+                        Toast.makeText(this, data + " has joined the game!", Toast.LENGTH_SHORT).show();
+                    }
                 }
             });
         });
     }
-    // Generate 6 character room code
+
     private String generateRoomCode() {
         String chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
         StringBuilder sb = new StringBuilder();

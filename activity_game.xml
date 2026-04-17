@@ -11,42 +11,45 @@
         android:background="#1E1E1E"
         android:padding="16dp">
 
+        <!-- Title -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="The Game"
+            android:text="MAFIA GAME"
             android:textSize="36sp"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
-            android:layout_marginBottom="30dp"
+            android:layout_marginBottom="20dp"
             android:layout_gravity="center_horizontal"/>
 
+        <!-- Game Phase Display -->
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Players in Game"
-            android:textSize="22sp"
-            android:textColor="#FFFFFF"
-            android:layout_marginBottom="16dp"/>
-
-        <LinearLayout
-            android:id="@+id/players_container"
+            android:id="@+id/tv_game_phase"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"/>
-        <!-- Current Player -->
+            android:text="Phase: DAY"
+            android:textSize="24sp"
+            android:textColor="#FFD700"
+            android:background="#333333"
+            android:padding="16dp"
+            android:gravity="center"
+            android:textStyle="bold"
+            android:layout_marginBottom="20dp"/>
+
+        <!-- Your Username Section -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:background="#333333"
             android:padding="20dp"
-            android:gravity="center_horizontal">
+            android:gravity="center_horizontal"
+            android:layout_marginBottom="20dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="You are playing as:"
+                android:text="You are:"
                 android:textSize="16sp"
                 android:textColor="#AAAAAA"/>
 
@@ -61,31 +64,69 @@
                 android:layout_marginTop="8dp"/>
         </LinearLayout>
 
+        <!-- Players Section Header -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🎮 Players in Game"
+            android:textSize="22sp"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:layout_marginBottom="12dp"/>
+
+        <!-- Players Container -->
+        <LinearLayout
+            android:id="@+id/players_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginBottom="20dp"/>
+
         <!-- Vote Counter -->
         <TextView
             android:id="@+id/tv_vote_count"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Votes for Night: 0 / ?"
-            android:textSize="20sp"
-            android:textColor="#4CAF50"
+            android:text="Votes to End Day: 0 / ?"
+            android:textSize="16sp"
+            android:textColor="#FFD700"
             android:background="#222222"
             android:padding="16dp"
             android:gravity="center"
-            android:layout_marginTop="20dp"
+            android:textStyle="bold"
             android:layout_marginBottom="16dp"/>
 
-        <!-- Voting Button -->
-        <Button
-            android:id="@+id/btn_vote_night"
+        <!-- Button Container -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="VOTE FOR NIGHT"
-            android:textSize="20sp"
-            android:padding="18dp"
-            android:layout_marginBottom="20dp"/>
+            android:orientation="horizontal"
+            android:layout_marginBottom="0dp">
 
+            <!-- End Day Button -->
+            <Button
+                android:id="@+id/btn_vote_night"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="☀️ END DAY"
+                android:textSize="16sp"
+                android:padding="16dp"
+                android:backgroundTint="#FF9800"
+                android:layout_marginEnd="8dp"/>
 
+            <!-- Skip Button -->
+            <Button
+                android:id="@+id/btn_skip"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="⏭️ SKIP"
+                android:textSize="16sp"
+                android:padding="16dp"
+                android:backgroundTint="#6C63FF"/>
+
+        </LinearLayout>
 
     </LinearLayout>
 </ScrollView>
