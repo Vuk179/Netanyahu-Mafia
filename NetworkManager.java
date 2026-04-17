@@ -1,4 +1,4 @@
-package com.example.mafia;   // ← Make sure this matches your actual package name
+package com.example.mafia;
 
 import android.content.Context;
 import android.net.wifi.WifiManager;
@@ -15,8 +15,9 @@ public class NetworkManager {
     private PrintWriter out;
     private BufferedReader in;
     private boolean isHost = false;
-    private int port = 8080;
-    private List<Player> players = new ArrayList<>();
+    private final int port = 8080;
+
+    private List<PrintWriter> clients = new ArrayList<>(); // For broadcasting
 
     public interface MessageListener {
         void onMessageReceived(String type, String data);
@@ -46,17 +47,17 @@ public class NetworkManager {
     // ==================== HOST ====================
     public void startServer(Context context, String username) {
         isHost = true;
-        players.add(new Player(username, true));
 
         new Thread(() -> {
             try {
                 serverSocket = new ServerSocket(port);
-                String ip = getLocalIpAddress(context);
-                System.out.println("✅ SERVER STARTED at " + ip + ":" + port);
+                System.out.println("✅ SERVER STARTED at " + getLocalIpAddress(context) + ":" + port);
 
                 while (true) {
                     Socket clientSocket = serverSocket.accept();
-                    new ClientHandler(clientSocket).start();
+                    PrintWriter clientOut = new PrintWriter(clientSocket.getOutputStream(), true);
+                    clients.add(clientOut);
+                    new ClientHandler(clientSocket, clientOut).start();
                 }
             } catch (IOException e) {
                 e.printStackTrace();
@@ -65,7 +66,7 @@ public class NetworkManager {
     }
 
     // ==================== CLIENT ====================
-    public void joinGame(String hostIp, int port, String username) {
+    public void joinGame(String hostIp, String username) {
         new Thread(() -> {
             try {
                 socket = new Socket(hostIp, port);
@@ -78,9 +79,7 @@ public class NetworkManager {
                 while ((line = in.readLine()) != null) {
                     if (listener != null) {
                         String[] parts = line.split("\\|", 2);
-                        String type = parts[0];
-                        String data = parts.length > 1 ? parts[1] : "";
-                        listener.onMessageReceived(type, data);
+                        listener.onMessageReceived(parts[0], parts.length > 1 ? parts[1] : "");
                     }
                 }
             } catch (IOException e) {
@@ -95,13 +94,23 @@ public class NetworkManager {
         }
     }
 
-    // Inner class for handling clients
-    // Inner class for handling clients on host
+    // Broadcast from host to all clients
+    private void broadcast(String type, String data) {
+        String message = type + "|" + data;
+        for (PrintWriter clientOut : clients) {
+            clientOut.println(message);
+        }
+        // Also notify local listener (host)
+        if (listener != null) listener.onMessageReceived(type, data);
+    }
+
     private class ClientHandler extends Thread {
         private final Socket clientSocket;
+        private final PrintWriter clientOut;
 
-        public ClientHandler(Socket socket) {
+        public ClientHandler(Socket socket, PrintWriter out) {
             this.clientSocket = socket;
+            this.clientOut = out;
         }
 
         public void run() {
@@ -109,14 +118,11 @@ public class NetworkManager {
                 BufferedReader reader = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    System.out.println("Received from client: " + line);
-
                     if (line.startsWith("JOIN|")) {
                         String username = line.substring(5);
-                        // Notify Host Lobby
-                        if (listener != null) {
-                            listener.onMessageReceived("JOIN", username);
-                        }
+                        broadcast("JOIN", username);
+                    } else if (line.startsWith("START_GAME")) {
+                        broadcast("START_GAME", "");
                     }
                 }
             } catch (IOException e) {

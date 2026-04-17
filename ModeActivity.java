@@ -1,4 +1,5 @@
 package com.example.mafia;
+
 import android.content.Intent;
 import android.os.Bundle;
 import android.widget.Button;
@@ -20,8 +21,9 @@ public class ModeActivity extends AppCompatActivity {
         String username = getIntent().getStringExtra("username");
 
         btnHost.setOnClickListener(v -> {
-            Intent intent = new Intent(ModeActivity.this, HostLobbyActivity.class);
+            Intent intent = new Intent(ModeActivity.this, LobbyActivity.class);
             intent.putExtra("username", username);
+            intent.putExtra("isHost", true);
             startActivity(intent);
         });
 

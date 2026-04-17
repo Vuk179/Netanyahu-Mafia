@@ -34,31 +34,21 @@ public class JoinActivity extends AppCompatActivity {
                 return;
             }
 
-            Toast.makeText(this, "Connecting to " + hostIp + ":8080...", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Connecting to host " + hostIp + ":8080...", Toast.LENGTH_SHORT).show();
 
-            NetworkManager.getInstance().joinGame(hostIp, 8080, username);
+            // IMPORTANT: Connect to the HOST IP (not your own)
+            NetworkManager.getInstance().joinGame(hostIp, username);
 
             btnEnterGame.setVisibility(Button.VISIBLE);
-            Toast.makeText(this, "Connected! Tap ENTER GAME when host starts", Toast.LENGTH_LONG).show();
+            btnEnterGame.setText("ENTER LOBBY");
         });
 
+        // This must be OUTSIDE the join button
         btnEnterGame.setOnClickListener(v -> {
-            Intent intent = new Intent(JoinActivity.this, GameActivity.class);
+            Intent intent = new Intent(JoinActivity.this, LobbyActivity.class);
             intent.putExtra("username", username);
             intent.putExtra("isHost", false);
             startActivity(intent);
-        });
-        // Listen for host starting the game
-        NetworkManager.getInstance().setMessageListener((type, data) -> {
-            if (type.equals("START_GAME")) {
-                runOnUiThread(() -> {
-                    Toast.makeText(this, "Host started the game!", Toast.LENGTH_SHORT).show();
-                    Intent intent = new Intent(JoinActivity.this, GameActivity.class);
-                    intent.putExtra("username", username);
-                    intent.putExtra("isHost", false);
-                    startActivity(intent);
-                });
-            }
         });
     }
 }
