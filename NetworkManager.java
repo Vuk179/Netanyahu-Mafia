@@ -98,8 +98,13 @@ public class NetworkManager {
             out.println(message);
         }
     }
-
-    // Broadcast from host to all clients
+    public void sendPrivateMessage(String type, String data) {
+        if (out != null && !isHost) {
+            String message = type + "|" + data;
+            System.out.println("📤 Client sending private: " + message);
+            out.println(message);
+        }
+    }
     public void broadcast(String type, String data) {
         String message = type + "|" + data;
         System.out.println("📢 Host broadcasting: " + message + " to " + clients.size() + " clients");

@@ -16,23 +16,36 @@ import java.util.Map;
 public class GameActivity extends AppCompatActivity {
 
     private LinearLayout playersContainer;
+    private LinearLayout nightActionsContainer;
     private TextView tvMyUsername;
     private TextView tvGamePhase;
     private TextView tvVoteCount;
+    private TextView tvMyRole;
     private Button btnVoteNight;
     private Button btnSkip;
 
     private int voteCount = 0;
     private int totalPlayers = 0;
     private boolean hasVoted = false;
+    private boolean hasActed = false;
     private String myUsername;
     private boolean isHost;
     private String gamePhase = "DAY";
+    private Role myRole = Role.TOWN;
+
+    private int actionsCompletedNight = 0;
+    private int totalRolesWithActions = 0;
+    private boolean nightPhaseProcessing = false;
+    private static final int NIGHT_PHASE_DURATION = 30000; // 30 seconds max
 
     private List<String> realPlayers = new ArrayList<>();
+    private Map<String, Role> playerRoles = new HashMap<>();
     private List<String> playersWhoVoted = new ArrayList<>();
     private Map<String, Integer> eliminationVotes = new HashMap<>();
     private Map<String, String> playerVotedFor = new HashMap<>();
+    private Map<String, String> mafiaKillVotes = new HashMap<>();
+    private String doctorProtectedPlayer = null;
+    private String mafiaTargetForKill = null;
 
     private Handler mainHandler;
     private NetworkManager.MessageListener gameListener;
@@ -50,6 +63,14 @@ public class GameActivity extends AppCompatActivity {
             tvVoteCount = findViewById(R.id.tv_vote_count);
             btnVoteNight = findViewById(R.id.btn_vote_night);
             btnSkip = findViewById(R.id.btn_skip);
+
+            // New UI elements
+            tvMyRole = new TextView(this);
+            tvMyRole.setTextSize(18);
+            tvMyRole.setTextColor(0xFF4CAF50);
+
+            nightActionsContainer = new LinearLayout(this);
+            nightActionsContainer.setOrientation(LinearLayout.VERTICAL);
 
             mainHandler = new Handler(Looper.getMainLooper());
 
@@ -70,6 +91,12 @@ public class GameActivity extends AppCompatActivity {
             }
 
             setupNetworkListener();
+
+            // Assign roles if host
+            if (isHost) {
+                assignRoles();
+            }
+
             refreshPlayerList();
             totalPlayers = realPlayers.size();
             updateVoteCount();
@@ -82,6 +109,49 @@ public class GameActivity extends AppCompatActivity {
             Toast.makeText(this, "Error initializing game", Toast.LENGTH_SHORT).show();
             finish();
         }
+    }
+
+    private void assignRoles() {
+        // Assign roles: 1/3 Mafia, 1/3 Doctor, rest Town
+        List<Role> roles = new ArrayList<>();
+        int mafiaCount = Math.max(1, totalPlayers / 3);
+        int doctorCount = Math.max(1, totalPlayers / 3);
+
+        for (int i = 0; i < mafiaCount; i++) {
+            roles.add(Role.MAFIA);
+        }
+        for (int i = 0; i < doctorCount; i++) {
+            roles.add(Role.DOCTOR);
+        }
+        while (roles.size() < totalPlayers) {
+            roles.add(Role.TOWN);
+        }
+
+        // Shuffle roles
+        java.util.Collections.shuffle(roles);
+
+        // Assign roles to players
+        for (int i = 0; i < realPlayers.size(); i++) {
+            String player = realPlayers.get(i);
+            Role role = roles.get(i);
+            playerRoles.put(player, role);
+
+            if (player.equals(myUsername)) {
+                myRole = role;
+            }
+
+            // Send role to player
+            NetworkManager.getInstance().broadcast("ASSIGN_ROLE", player + "|" + role.getName());
+            System.out.println("📋 Assigned " + role.getName() + " to " + player);
+        }
+
+        updateRoleDisplay();
+    }
+
+    private void updateRoleDisplay() {
+        String roleText = "Your Role: " + myRole.getName();
+        tvMyRole.setText(roleText);
+        tvMyRole.setTextColor(myRole.getColor());
     }
 
     private void setupButtons() {
@@ -98,7 +168,6 @@ public class GameActivity extends AppCompatActivity {
 
                 hasVoted = true;
 
-                // Send vote in background thread
                 new Thread(() -> {
                     try {
                         if (isHost) {
@@ -106,7 +175,6 @@ public class GameActivity extends AppCompatActivity {
                                 playersWhoVoted.add(myUsername);
                                 voteCount++;
                             }
-                            // Broadcast to all clients
                             NetworkManager.getInstance().broadcast("VOTE_END_DAY", myUsername);
                             mainHandler.post(this::updateVoteCount);
                             broadcastVoteCount();
@@ -124,7 +192,6 @@ public class GameActivity extends AppCompatActivity {
                                 });
                             }
                         } else {
-                            // Clients just send, don't count locally
                             NetworkManager.getInstance().sendMessage("VOTE_END_DAY", myUsername);
                         }
                     } catch (Exception e) {
@@ -154,7 +221,6 @@ public class GameActivity extends AppCompatActivity {
 
                 hasVoted = true;
 
-                // Send vote in background thread
                 new Thread(() -> {
                     try {
                         if (isHost) {
@@ -162,7 +228,6 @@ public class GameActivity extends AppCompatActivity {
                                 playersWhoVoted.add(myUsername);
                                 voteCount++;
                             }
-                            // Broadcast to all clients
                             NetworkManager.getInstance().broadcast("VOTE_SKIP", myUsername);
                             mainHandler.post(this::updateVoteCount);
                             broadcastVoteCount();
@@ -180,7 +245,6 @@ public class GameActivity extends AppCompatActivity {
                                 });
                             }
                         } else {
-                            // Clients just send, don't count locally
                             NetworkManager.getInstance().sendMessage("VOTE_SKIP", myUsername);
                         }
                     } catch (Exception e) {
@@ -220,6 +284,9 @@ public class GameActivity extends AppCompatActivity {
                     System.out.println("🎮 Processing message: type=" + type + ", data=" + data);
 
                     switch (type) {
+                        case "ASSIGN_ROLE":
+                            handleAssignRole(data);
+                            break;
                         case "JOIN":
                             handleJoin(data);
                             break;
@@ -238,8 +305,23 @@ public class GameActivity extends AppCompatActivity {
                         case "TRANSITION_TO_NIGHT":
                             transitionToNight();
                             break;
+                        case "MAFIA_KILL_VOTE":
+                            handleMafiaKillVote(data);
+                            break;
+                        case "DOCTOR_PROTECT":
+                            handleDoctorProtect(data);
+                            break;
+                        case "DETECTIVE_INVESTIGATE":
+                            handleDetectiveInvestigate(data);
+                            break;
+                        case "NIGHT_PHASE_END":
+                            handleNightPhaseEnd();
+                            break;
                         case "PLAYER_ELIMINATED":
                             handlePlayerEliminated(data);
+                            break;
+                        case "TRANSITION_TO_DAY":
+                            handleTransitionToDay();
                             break;
                         default:
                             System.out.println("⚠️ Unknown message type: " + type);
@@ -255,6 +337,26 @@ public class GameActivity extends AppCompatActivity {
             NetworkManager.getInstance().setMessageListener(gameListener);
         } catch (Exception e) {
             System.err.println("❌ ERROR setting listener: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    private void handleAssignRole(String data) {
+        try {
+            String[] parts = data.split("\\|");
+            String player = parts[0];
+            String roleStr = parts.length > 1 ? parts[1] : "TOWN";
+
+            Role role = Role.fromString(roleStr);
+            playerRoles.put(player, role);
+
+            if (player.equals(myUsername)) {
+                myRole = role;
+                updateRoleDisplay();
+                Toast.makeText(GameActivity.this, "You are: " + myRole.getName() + " - " + myRole.getDescription(), Toast.LENGTH_LONG).show();
+            }
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in handleAssignRole: " + e.getMessage());
             e.printStackTrace();
         }
     }
@@ -295,7 +397,6 @@ public class GameActivity extends AppCompatActivity {
     private void handleVoteEndDay(String data) {
         try {
             if (isHost) {
-                // Host counts ALL votes including from other players - but only ONCE per player
                 if (!data.equals(myUsername) && !playersWhoVoted.contains(data)) {
                     playersWhoVoted.add(data);
                     voteCount++;
@@ -317,7 +418,6 @@ public class GameActivity extends AppCompatActivity {
                     }
                 }
             } else {
-                // Clients just display and wait for transition signal
                 Toast.makeText(GameActivity.this, data + " voted to end the day!", Toast.LENGTH_SHORT).show();
             }
         } catch (Exception e) {
@@ -329,7 +429,6 @@ public class GameActivity extends AppCompatActivity {
     private void handleVoteSkip(String data) {
         try {
             if (isHost) {
-                // Host counts ALL votes including from other players - but only ONCE per player
                 if (!data.equals(myUsername) && !playersWhoVoted.contains(data)) {
                     playersWhoVoted.add(data);
                     voteCount++;
@@ -351,7 +450,6 @@ public class GameActivity extends AppCompatActivity {
                     }
                 }
             } else {
-                // Clients just display and wait for transition signal
                 Toast.makeText(GameActivity.this, data + " voted to skip!", Toast.LENGTH_SHORT).show();
             }
         } catch (Exception e) {
@@ -375,6 +473,92 @@ public class GameActivity extends AppCompatActivity {
         }
     }
 
+    private void handleMafiaKillVote(String data) {
+        try {
+            String[] parts = data.split("\\|");
+            String voter = parts[0];
+            String target = parts.length > 1 ? parts[1] : "unknown";
+
+            mafiaKillVotes.put(voter, target);
+
+            if (isHost) {
+                // Count mafia votes and decide on target
+                if (mafiaKillVotes.size() >= Math.ceil(getMafiaCount() / 2.0)) {
+                    // Majority reached, determine most voted
+                    Map<String, Integer> voteCountMap = new HashMap<>();
+                    for (String vote : mafiaKillVotes.values()) {
+                        voteCountMap.put(vote, voteCountMap.getOrDefault(vote, 0) + 1);
+                    }
+                    mafiaTargetForKill = voteCountMap.entrySet().stream()
+                            .max(Map.Entry.comparingByValue())
+                            .map(Map.Entry::getKey)
+                            .orElse(null);
+
+                    Toast.makeText(GameActivity.this, "🔪 Mafia has decided on target!", Toast.LENGTH_SHORT).show();
+                }
+
+                actionsCompletedNight++;
+                checkNightPhaseCompletion();
+            }
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in handleMafiaKillVote: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    private void handleDoctorProtect(String data) {
+        try {
+            String[] parts = data.split("\\|");
+            String doctor = parts[0];
+            String protected_player = parts.length > 1 ? parts[1] : "none";
+
+            if (doctor.equals(myUsername) || isHost) {
+                doctorProtectedPlayer = protected_player;
+                Toast.makeText(GameActivity.this, "🏥 Doctor has protected " + protected_player, Toast.LENGTH_SHORT).show();
+            }
+
+            if (isHost) {
+                actionsCompletedNight++;
+                checkNightPhaseCompletion();
+            }
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in handleDoctorProtect: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    private void handleDetectiveInvestigate(String data) {
+        try {
+            String[] parts = data.split("\\|");
+            String detective = parts[0];
+            String target = parts.length > 1 ? parts[1] : "unknown";
+
+            if (isHost) {
+                actionsCompletedNight++;
+                checkNightPhaseCompletion();
+            }
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in handleDetectiveInvestigate: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    private void handleNightPhaseEnd() {
+        mainHandler.post(this::endNightPhase);
+    }
+
+    private void handleTransitionToDay() {
+        try {
+            gamePhase = "DAY";
+            updateGamePhaseDisplay();
+            refreshPlayerList();
+            Toast.makeText(this, "☀️ MORNING! Back to DAY PHASE ☀️", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in handleTransitionToDay: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
     private void handlePlayerEliminated(String data) {
         try {
             if (realPlayers.contains(data)) {
@@ -389,6 +573,14 @@ public class GameActivity extends AppCompatActivity {
         }
     }
 
+    private int getMafiaCount() {
+        int count = 0;
+        for (Role role : playerRoles.values()) {
+            if (role.isKiller()) count++;
+        }
+        return count;
+    }
+
     private void broadcastVoteCount() {
         if (isHost) {
             new Thread(() -> {
@@ -398,6 +590,96 @@ public class GameActivity extends AppCompatActivity {
                     e.printStackTrace();
                 }
             }).start();
+        }
+    }
+
+    private void checkNightPhaseCompletion() {
+        if (isHost && gamePhase.equals("NIGHT")) {
+            // Count how many players have special roles
+            int killersCount = 0;
+            int protectorsCount = 0;
+            int detectivesCount = 0;
+
+            for (Role role : playerRoles.values()) {
+                if (role.isKiller()) killersCount++;
+                if (role.isProtector()) protectorsCount++;
+                if (role.getName().equals("DETECTIVE")) detectivesCount++;
+            }
+
+            totalRolesWithActions = killersCount + protectorsCount + detectivesCount;
+
+            System.out.println("🎯 Actions completed: " + actionsCompletedNight + " / " + totalRolesWithActions);
+
+            // If all have acted or time is up, end night
+            if (actionsCompletedNight >= totalRolesWithActions || totalRolesWithActions == 0) {
+                endNightPhase();
+            }
+        }
+    }
+
+    private void endNightPhase() {
+        try {
+            if (nightPhaseProcessing) return;
+            nightPhaseProcessing = true;
+
+            // Process night phase results
+            if (mafiaTargetForKill != null && !mafiaTargetForKill.equals(doctorProtectedPlayer)) {
+                // Mafia kill successful
+                if (realPlayers.contains(mafiaTargetForKill)) {
+                    realPlayers.remove(mafiaTargetForKill);
+                    totalPlayers = realPlayers.size();
+
+                    mainHandler.post(() -> {
+                        Toast.makeText(this, "💀 " + mafiaTargetForKill + " was killed by Mafia!", Toast.LENGTH_LONG).show();
+                    });
+
+                    new Thread(() -> {
+                        try {
+                            NetworkManager.getInstance().broadcast("PLAYER_ELIMINATED", mafiaTargetForKill);
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                        }
+                    }).start();
+                }
+            } else if (mafiaTargetForKill != null) {
+                mainHandler.post(() -> {
+                    Toast.makeText(this, "🏥 " + mafiaTargetForKill + " was protected by Doctor!", Toast.LENGTH_LONG).show();
+                });
+            }
+
+            // Reset for next day
+            mafiaKillVotes.clear();
+            mafiaTargetForKill = null;
+            doctorProtectedPlayer = null;
+            actionsCompletedNight = 0;
+            totalRolesWithActions = 0;
+            hasActed = false;
+            hasVoted = false;
+            voteCount = 0;
+            playersWhoVoted.clear();
+            eliminationVotes.clear();
+            playerVotedFor.clear();
+            nightPhaseProcessing = false;
+
+            mainHandler.post(() -> {
+                gamePhase = "DAY";
+                updateGamePhaseDisplay();
+                refreshPlayerList();
+                btnVoteNight.setEnabled(true);
+                btnSkip.setEnabled(true);
+                Toast.makeText(this, "☀️ MORNING! Back to DAY PHASE ☀️", Toast.LENGTH_LONG).show();
+            });
+
+            new Thread(() -> {
+                try {
+                    NetworkManager.getInstance().broadcast("TRANSITION_TO_DAY", "");
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            }).start();
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in endNightPhase: " + e.getMessage());
+            e.printStackTrace();
         }
     }
 
@@ -446,11 +728,11 @@ public class GameActivity extends AppCompatActivity {
             gamePhase = "NIGHT";
             updateGamePhaseDisplay();
             hasVoted = false;
-            voteCount = 0;
-            playersWhoVoted.clear();
+            hasActed = false;
             btnVoteNight.setEnabled(false);
             btnSkip.setEnabled(false);
 
+            // Handle day phase eliminations
             if (!eliminationVotes.isEmpty()) {
                 String mostVotedPlayer = eliminationVotes.entrySet().stream()
                         .max(Map.Entry.comparingByValue())
@@ -460,17 +742,12 @@ public class GameActivity extends AppCompatActivity {
                 if (mostVotedPlayer != null && realPlayers.contains(mostVotedPlayer)) {
                     realPlayers.remove(mostVotedPlayer);
                     totalPlayers = realPlayers.size();
-                    Toast.makeText(this, "💀 " + mostVotedPlayer + " has been eliminated!", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "💀 " + mostVotedPlayer + " was eliminated by vote!", Toast.LENGTH_LONG).show();
 
                     new Thread(() -> {
                         try {
-                            if (isHost) {
-                                NetworkManager.getInstance().broadcast("PLAYER_ELIMINATED", mostVotedPlayer);
-                            } else {
-                                NetworkManager.getInstance().sendMessage("PLAYER_ELIMINATED", mostVotedPlayer);
-                            }
+                            NetworkManager.getInstance().broadcast("PLAYER_ELIMINATED", mostVotedPlayer);
                         } catch (Exception e) {
-                            System.err.println("❌ Error broadcasting elimination: " + e.getMessage());
                             e.printStackTrace();
                         }
                     }).start();
@@ -481,9 +758,161 @@ public class GameActivity extends AppCompatActivity {
             playerVotedFor.clear();
 
             refreshPlayerList();
-            Toast.makeText(this, "🌙 Day phase ended! Entering NIGHT PHASE 🌙", Toast.LENGTH_LONG).show();
+
+            // Show night actions based on role
+            if (myRole.isKiller()) {
+                showMafiaKillOptions();
+            } else if (myRole.isProtector()) {
+                showDoctorProtectOptions();
+            } else if (myRole.getName().equals("DETECTIVE")) {
+                showDetectiveInvestigateOptions();
+            }
+
+            // Initialize action counter for this night
+            actionsCompletedNight = 0;
+            totalRolesWithActions = 0;
+            nightPhaseProcessing = false;
+
+            Toast.makeText(this, "🌙 NIGHT PHASE - Special roles take action!", Toast.LENGTH_LONG).show();
+
+            // Start timer for auto-transition if no actions taken
+            mainHandler.postDelayed(() -> {
+                if (gamePhase.equals("NIGHT")) {
+                    System.out.println("⏰ Night phase timeout - auto transitioning to day");
+                    endNightPhase();
+                }
+            }, NIGHT_PHASE_DURATION);
         } catch (Exception e) {
             System.err.println("❌ ERROR in transitionToNight: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    private void showMafiaKillOptions() {
+        try {
+            nightActionsContainer.removeAllViews();
+
+            LinearLayout header = new LinearLayout(this);
+            header.setOrientation(LinearLayout.VERTICAL);
+            TextView title = new TextView(this);
+            title.setText("🔪 Choose who to KILL:");
+            title.setTextSize(18);
+            title.setTextColor(0xFFFF0000);
+            header.addView(title);
+            nightActionsContainer.addView(header);
+
+            for (String player : realPlayers) {
+                if (!player.equals(myUsername)) {
+                    Button btn = new Button(this);
+                    btn.setText("Kill " + player);
+                    btn.setBackgroundColor(0xFFFF6B6B);
+                    btn.setOnClickListener(v -> {
+                        Toast.makeText(GameActivity.this, "You voted to kill " + player, Toast.LENGTH_SHORT).show();
+                        new Thread(() -> {
+                            try {
+                                NetworkManager.getInstance().broadcast("MAFIA_KILL_VOTE", myUsername + "|" + player);
+                            } catch (Exception e) {
+                                e.printStackTrace();
+                            }
+                        }).start();
+                        hasActed = true;
+                        btn.setEnabled(false);
+                        btn.setAlpha(0.5f);
+                    });
+                    nightActionsContainer.addView(btn);
+                }
+            }
+
+            playersContainer.addView(nightActionsContainer);
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in showMafiaKillOptions: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    private void showDoctorProtectOptions() {
+        try {
+            nightActionsContainer.removeAllViews();
+
+            LinearLayout header = new LinearLayout(this);
+            header.setOrientation(LinearLayout.VERTICAL);
+            TextView title = new TextView(this);
+            title.setText("🏥 Choose who to PROTECT:");
+            title.setTextSize(18);
+            title.setTextColor(0xFFFF9800);
+            header.addView(title);
+            nightActionsContainer.addView(header);
+
+            for (String player : realPlayers) {
+                Button btn = new Button(this);
+                btn.setText("Protect " + player);
+                btn.setBackgroundColor(0xFFFFD700);
+                btn.setOnClickListener(v -> {
+                    Toast.makeText(GameActivity.this, "You protected " + player, Toast.LENGTH_SHORT).show();
+                    new Thread(() -> {
+                        try {
+                            NetworkManager.getInstance().broadcast("DOCTOR_PROTECT", myUsername + "|" + player);
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                        }
+                    }).start();
+                    hasActed = true;
+                    btn.setEnabled(false);
+                    btn.setAlpha(0.5f);
+                });
+                nightActionsContainer.addView(btn);
+            }
+
+            playersContainer.addView(nightActionsContainer);
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in showDoctorProtectOptions: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    private void showDetectiveInvestigateOptions() {
+        try {
+            nightActionsContainer.removeAllViews();
+
+            LinearLayout header = new LinearLayout(this);
+            header.setOrientation(LinearLayout.VERTICAL);
+            TextView title = new TextView(this);
+            title.setText("🔍 Choose who to INVESTIGATE:");
+            title.setTextSize(18);
+            title.setTextColor(0xFF2196F3);
+            header.addView(title);
+            nightActionsContainer.addView(header);
+
+            for (String player : realPlayers) {
+                if (!player.equals(myUsername)) {
+                    Button btn = new Button(this);
+                    btn.setText("Investigate " + player);
+                    btn.setBackgroundColor(0xFF64B5F6);
+                    btn.setOnClickListener(v -> {
+                        // Get the role of investigated player (only host knows)
+                        Role investigatedRole = playerRoles.get(player);
+                        String roleInfo = investigatedRole != null ? investigatedRole.getName() : "UNKNOWN";
+
+                        Toast.makeText(GameActivity.this, player + " is: " + roleInfo, Toast.LENGTH_LONG).show();
+
+                        new Thread(() -> {
+                            try {
+                                NetworkManager.getInstance().broadcast("DETECTIVE_INVESTIGATE", myUsername + "|" + player);
+                            } catch (Exception e) {
+                                e.printStackTrace();
+                            }
+                        }).start();
+                        hasActed = true;
+                        btn.setEnabled(false);
+                        btn.setAlpha(0.5f);
+                    });
+                    nightActionsContainer.addView(btn);
+                }
+            }
+
+            playersContainer.addView(nightActionsContainer);
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in showDetectiveInvestigateOptions: " + e.getMessage());
             e.printStackTrace();
         }
     }
@@ -491,6 +920,9 @@ public class GameActivity extends AppCompatActivity {
     private void refreshPlayerList() {
         try {
             playersContainer.removeAllViews();
+
+            // Add role display at top
+            playersContainer.addView(tvMyRole);
 
             for (String player : realPlayers) {
                 String displayName = player;
@@ -553,39 +985,6 @@ public class GameActivity extends AppCompatActivity {
                         Toast.makeText(GameActivity.this, "You voted to eliminate " + playerName + "! 🗳️", Toast.LENGTH_SHORT).show();
                         String voteMessage = myUsername + "|" + playerName;
 
-                        // Send vote in background thread
-                        new Thread(() -> {
-                            try {
-                                if (isHost) {
-                                    NetworkManager.getInstance().broadcast("VOTE_ELIMINATE", voteMessage);
-                                } else {
-                                    NetworkManager.getInstance().sendMessage("VOTE_ELIMINATE", voteMessage);
-                                }
-                            } catch (Exception e) {
-                                System.err.println("❌ Error sending vote: " + e.getMessage());
-                                e.printStackTrace();
-                            }
-                        }).start();
-
-                        btnAction.setEnabled(false);
-                        btnAction.setAlpha(0.5f);
-                    } catch (Exception e) {
-                        System.err.println("❌ Error in vote click: " + e.getMessage());
-                        e.printStackTrace();
-                        Toast.makeText(GameActivity.this, "Error sending vote", Toast.LENGTH_SHORT).show();
-                    }
-                });
-            } else if (gamePhase.equals("NIGHT") && !isMe) {
-                btnAction.setText("Eliminate");
-                btnAction.setBackgroundColor(0xFFFF6B6B);
-                btnAction.setVisibility(LinearLayout.VISIBLE);
-
-                btnAction.setOnClickListener(v -> {
-                    try {
-                        Toast.makeText(GameActivity.this, "You voted to eliminate " + playerName + "! 🔫", Toast.LENGTH_SHORT).show();
-                        String voteMessage = myUsername + "|" + playerName;
-
-                        // Send vote in background thread
                         new Thread(() -> {
                             try {
                                 if (isHost) {
@@ -624,7 +1023,7 @@ public class GameActivity extends AppCompatActivity {
             if (gamePhase.equals("DAY")) {
                 tvVoteCount.setText("Votes to End Day: " + voteCount + " / " + totalPlayers);
             } else {
-                tvVoteCount.setText("🌙 NIGHT PHASE - Mafia votes");
+                tvVoteCount.setText("🌙 NIGHT PHASE - Waiting for actions...");
             }
         } catch (Exception e) {
             System.err.println("❌ ERROR in updateVoteCount: " + e.getMessage());
@@ -642,7 +1041,8 @@ public class GameActivity extends AppCompatActivity {
                 btnSkip.setEnabled(true);
             } else {
                 tvGamePhase.setTextColor(0xFF4169E1);
-                btnVoteNight.setText("🌙 END NIGHT");
+                btnVoteNight.setText("🌙 NIGHT");
+                btnVoteNight.setEnabled(false);
             }
         } catch (Exception e) {
             System.err.println("❌ ERROR in updateGamePhaseDisplay: " + e.getMessage());
