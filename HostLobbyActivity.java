@@ -68,17 +68,21 @@ public class HostLobbyActivity extends AppCompatActivity {
         });
 
         btnStartGame.setOnClickListener(v -> {
-            // Send player list with START_GAME
-            String playerListStr = String.join(",", playerList);
-            NetworkManager.getInstance().broadcast("START_GAME", playerListStr);
+            // Move broadcast to background thread
+            new Thread(() -> {
+                String playerListStr = String.join(",", playerList);
+                NetworkManager.getInstance().broadcast("START_GAME", playerListStr);
+            }).start();
 
-            // Host goes to game screen
-            Intent intent = new Intent(HostLobbyActivity.this, GameActivity.class);
-            intent.putExtra("username", username);
-            intent.putExtra("isHost", true);
-            intent.putStringArrayListExtra("players", new ArrayList<>(playerList));
-            startActivity(intent);
-            finish();
+            // Host goes to game screen (on main thread)
+            runOnUiThread(() -> {
+                Intent intent = new Intent(HostLobbyActivity.this, GameActivity.class);
+                intent.putExtra("username", username);
+                intent.putExtra("isHost", true);
+                intent.putStringArrayListExtra("players", new ArrayList<>(playerList));
+                startActivity(intent);
+                finish();
+            });
         });
 
         // Listen for players joining

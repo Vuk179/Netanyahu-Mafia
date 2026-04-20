@@ -15,6 +15,7 @@ public class JoinActivity extends AppCompatActivity {
     private Button btnEnterGame;
     private String username;
     private String hostIp;
+    private ArrayList<String> playerList = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -54,6 +55,7 @@ public class JoinActivity extends AppCompatActivity {
             Intent intent = new Intent(JoinActivity.this, GameActivity.class);
             intent.putExtra("username", username);
             intent.putExtra("isHost", false);
+            intent.putStringArrayListExtra("players", playerList);
             startActivity(intent);
             finish();
         });
@@ -61,23 +63,33 @@ public class JoinActivity extends AppCompatActivity {
 
     private void setupMessageListener() {
         NetworkManager.getInstance().setMessageListener((type, data) -> {
+            System.out.println("🎮 JoinActivity received: type=" + type + ", data=" + data);
+
             if (type.equals("START_GAME")) {
                 runOnUiThread(() -> {
                     Toast.makeText(this, "Game starting!", Toast.LENGTH_SHORT).show();
 
                     // Parse player list from data
-                    ArrayList<String> players = new ArrayList<>();
+                    playerList.clear();
                     if (!data.isEmpty()) {
                         String[] playerArray = data.split(",");
                         for (String p : playerArray) {
-                            players.add(p.trim());
+                            playerList.add(p.trim());
                         }
                     }
 
+                    // Add current player if not in list
+                    if (!playerList.contains(username)) {
+                        playerList.add(username);
+                    }
+
+                    System.out.println("📋 Players: " + playerList);
+
+                    // Launch game activity
                     Intent intent = new Intent(JoinActivity.this, GameActivity.class);
                     intent.putExtra("username", username);
                     intent.putExtra("isHost", false);
-                    intent.putStringArrayListExtra("players", players);
+                    intent.putStringArrayListExtra("players", playerList);
                     startActivity(intent);
                     finish();
                 });
