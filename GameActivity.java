@@ -38,12 +38,6 @@ public class GameActivity extends AppCompatActivity {
     private boolean nightPhaseProcessing = false;
     private static final int NIGHT_PHASE_DURATION = 30000; // 30 seconds max
 
-    // NEW: Turn-based action system
-    private String currentNightActionRole = null; // Track which role's turn it is
-    private List<String> nightActionOrder = new ArrayList<>(); // Order: MAFIA, DOCTOR, DETECTIVE
-    private int currentActionIndex = 0;
-    private Map<String, Boolean> roleActionCompleted = new HashMap<>();
-
     private List<String> realPlayers = new ArrayList<>();
     private Map<String, Role> playerRoles = new HashMap<>();
     private List<String> playersWhoVoted = new ArrayList<>();
@@ -120,8 +114,12 @@ public class GameActivity extends AppCompatActivity {
     private void assignRoles() {
         // Assign roles: 1/3 Mafia, 1/3 Doctor, rest Town
         List<Role> roles = new ArrayList<>();
-        int mafiaCount = Math.max(1, totalPlayers / 3);
-        int doctorCount = Math.max(1, totalPlayers / 3);
+        int mafiaCount=0;
+        int doctorCount=0;
+        if(totalPlayers <=6){
+             mafiaCount = 1;
+             doctorCount = 1;
+        }
 
         for (int i = 0; i < mafiaCount; i++) {
             roles.add(Role.MAFIA);
@@ -329,9 +327,6 @@ public class GameActivity extends AppCompatActivity {
                         case "TRANSITION_TO_DAY":
                             handleTransitionToDay();
                             break;
-                        case "NEXT_NIGHT_ACTION":
-                            handleNextNightAction(data);
-                            break;
                         default:
                             System.out.println("⚠️ Unknown message type: " + type);
                     }
@@ -504,10 +499,10 @@ public class GameActivity extends AppCompatActivity {
                             .orElse(null);
 
                     Toast.makeText(GameActivity.this, "🔪 Mafia has decided on target!", Toast.LENGTH_SHORT).show();
-                    
-                    // Move to next action
-                    moveToNextNightAction();
                 }
+
+                actionsCompletedNight++;
+                checkNightPhaseCompletion();
             }
         } catch (Exception e) {
             System.err.println("❌ ERROR in handleMafiaKillVote: " + e.getMessage());
@@ -527,8 +522,8 @@ public class GameActivity extends AppCompatActivity {
             }
 
             if (isHost) {
-                // Mark doctor as completed
-                moveToNextNightAction();
+                actionsCompletedNight++;
+                checkNightPhaseCompletion();
             }
         } catch (Exception e) {
             System.err.println("❌ ERROR in handleDoctorProtect: " + e.getMessage());
@@ -543,38 +538,13 @@ public class GameActivity extends AppCompatActivity {
             String target = parts.length > 1 ? parts[1] : "unknown";
 
             if (isHost) {
-                // Mark detective as completed
-                moveToNextNightAction();
+                actionsCompletedNight++;
+                checkNightPhaseCompletion();
             }
         } catch (Exception e) {
             System.err.println("❌ ERROR in handleDetectiveInvestigate: " + e.getMessage());
             e.printStackTrace();
         }
-    }
-
-    private void handleNextNightAction(String data) {
-        mainHandler.post(() -> {
-            try {
-                currentNightActionRole = data;
-                System.out.println("📢 Now it's " + data + "'s turn!");
-                
-                if (data.equals("MAFIA")) {
-                    showMafiaKillOptions();
-                } else if (data.equals("DOCTOR")) {
-                    showDoctorProtectOptions();
-                } else if (data.equals("DETECTIVE")) {
-                    showDetectiveInvestigateOptions();
-                } else {
-                    // No more actions, end night
-                    endNightPhase();
-                }
-                
-                refreshPlayerList();
-            } catch (Exception e) {
-                System.err.println("❌ ERROR in handleNextNightAction: " + e.getMessage());
-                e.printStackTrace();
-            }
-        });
     }
 
     private void handleNightPhaseEnd() {
@@ -627,25 +597,93 @@ public class GameActivity extends AppCompatActivity {
         }
     }
 
-    // NEW: Move to next action in turn order
-    private void moveToNextNightAction() {
-        if (!isHost) return;
-        
-        currentActionIndex++;
-        
-        if (currentActionIndex < nightActionOrder.size()) {
-            String nextRole = nightActionOrder.get(currentActionIndex);
-            // Broadcast to all players whose turn it is
+    private void checkNightPhaseCompletion() {
+        if (isHost && gamePhase.equals("NIGHT")) {
+            // Count how many players have special roles
+            int killersCount = 0;
+            int protectorsCount = 0;
+            int detectivesCount = 0;
+
+            for (Role role : playerRoles.values()) {
+                if (role.isKiller()) killersCount++;
+                if (role.isProtector()) protectorsCount++;
+                if (role.getName().equals("DETECTIVE")) detectivesCount++;
+            }
+
+            totalRolesWithActions = killersCount + protectorsCount + detectivesCount;
+
+            System.out.println("🎯 Actions completed: " + actionsCompletedNight + " / " + totalRolesWithActions);
+
+            // If all have acted or time is up, end night
+            if (actionsCompletedNight >= totalRolesWithActions || totalRolesWithActions == 0) {
+                endNightPhase();
+            }
+        }
+    }
+
+    private void endNightPhase() {
+        try {
+            if (nightPhaseProcessing) return;
+            nightPhaseProcessing = true;
+
+            // Process night phase results
+            if (mafiaTargetForKill != null && !mafiaTargetForKill.equals(doctorProtectedPlayer)) {
+                // Mafia kill successful
+                if (realPlayers.contains(mafiaTargetForKill)) {
+                    realPlayers.remove(mafiaTargetForKill);
+                    totalPlayers = realPlayers.size();
+
+                    mainHandler.post(() -> {
+                        Toast.makeText(this, "💀 " + mafiaTargetForKill + " was killed by Mafia!", Toast.LENGTH_LONG).show();
+                    });
+
+                    new Thread(() -> {
+                        try {
+                            NetworkManager.getInstance().broadcast("PLAYER_ELIMINATED", mafiaTargetForKill);
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                        }
+                    }).start();
+                }
+            } else if (mafiaTargetForKill != null) {
+                mainHandler.post(() -> {
+                    Toast.makeText(this, "🏥 " + mafiaTargetForKill + " was protected by Doctor!", Toast.LENGTH_LONG).show();
+                });
+            }
+
+            // Reset for next day
+            mafiaKillVotes.clear();
+            mafiaTargetForKill = null;
+            doctorProtectedPlayer = null;
+            actionsCompletedNight = 0;
+            totalRolesWithActions = 0;
+            hasActed = false;
+            hasVoted = false;
+            voteCount = 0;
+            playersWhoVoted.clear();
+            eliminationVotes.clear();
+            playerVotedFor.clear();
+            nightPhaseProcessing = false;
+
+            mainHandler.post(() -> {
+                gamePhase = "DAY";
+                updateGamePhaseDisplay();
+                refreshPlayerList();
+                btnVoteNight.setEnabled(true);
+                btnSkip.setEnabled(true);
+                Toast.makeText(this, "☀️ MORNING! Back to DAY PHASE ☀️", Toast.LENGTH_LONG).show();
+            });
+
             new Thread(() -> {
                 try {
-                    NetworkManager.getInstance().broadcast("NEXT_NIGHT_ACTION", nextRole);
+                    NetworkManager.getInstance().broadcast("TRANSITION_TO_DAY", "");
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
             }).start();
-        } else {
-            // All actions done, end night phase
-            endNightPhase();
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in endNightPhase: " + e.getMessage());
+            e.printStackTrace();
         }
     }
 
@@ -725,25 +763,13 @@ public class GameActivity extends AppCompatActivity {
 
             refreshPlayerList();
 
-            // NEW: Initialize turn-based night action system
-            if (isHost) {
-                nightActionOrder.clear();
-                roleActionCompleted.clear();
-                currentActionIndex = -1; // Will be incremented to 0
-                
-                // Add roles in order if they exist
-                if (hasMafiaPlayers()) {
-                    nightActionOrder.add("MAFIA");
-                }
-                if (hasDoctorPlayers()) {
-                    nightActionOrder.add("DOCTOR");
-                }
-                if (hasDetectivePlayers()) {
-                    nightActionOrder.add("DETECTIVE");
-                }
-                
-                // Start first action
-                moveToNextNightAction();
+            // Show night actions based on role
+            if (myRole.isKiller()) {
+                showMafiaKillOptions();
+            } else if (myRole.isProtector()) {
+                showDoctorProtectOptions();
+            } else if (myRole.getName().equals("DETECTIVE")) {
+                showDetectiveInvestigateOptions();
             }
 
             // Initialize action counter for this night
@@ -751,7 +777,7 @@ public class GameActivity extends AppCompatActivity {
             totalRolesWithActions = 0;
             nightPhaseProcessing = false;
 
-            Toast.makeText(this, "🌙 NIGHT PHASE - Waiting for actions...", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "🌙 NIGHT PHASE - Special roles take action!", Toast.LENGTH_LONG).show();
 
             // Start timer for auto-transition if no actions taken
             mainHandler.postDelayed(() -> {
@@ -766,30 +792,6 @@ public class GameActivity extends AppCompatActivity {
         }
     }
 
-    // NEW: Check if there are mafia players
-    private boolean hasMafiaPlayers() {
-        for (Role role : playerRoles.values()) {
-            if (role.isKiller()) return true;
-        }
-        return false;
-    }
-
-    // NEW: Check if there are doctor players
-    private boolean hasDoctorPlayers() {
-        for (Role role : playerRoles.values()) {
-            if (role.isProtector()) return true;
-        }
-        return false;
-    }
-
-    // NEW: Check if there are detective players
-    private boolean hasDetectivePlayers() {
-        for (Role role : playerRoles.values()) {
-            if (role.getName().equals("DETECTIVE")) return true;
-        }
-        return false;
-    }
-
     private void showMafiaKillOptions() {
         try {
             nightActionsContainer.removeAllViews();
@@ -797,32 +799,18 @@ public class GameActivity extends AppCompatActivity {
             LinearLayout header = new LinearLayout(this);
             header.setOrientation(LinearLayout.VERTICAL);
             TextView title = new TextView(this);
-            title.setText("🔪 MAFIA TURN - Choose who to KILL:");
+            title.setText("🔪 Choose who to KILL:");
             title.setTextSize(18);
             title.setTextColor(0xFFFF0000);
             header.addView(title);
             nightActionsContainer.addView(header);
-
-            // Disable buttons if it's not mafia's turn
-            boolean isMafiasTurn = "MAFIA".equals(currentNightActionRole);
-            boolean isMyTurn = myRole.isKiller() && isMafiasTurn;
 
             for (String player : realPlayers) {
                 if (!player.equals(myUsername)) {
                     Button btn = new Button(this);
                     btn.setText("Kill " + player);
                     btn.setBackgroundColor(0xFFFF6B6B);
-                    btn.setEnabled(isMyTurn); // Only enable if it's mafia's turn
-                    
-                    if (!isMyTurn) {
-                        btn.setAlpha(0.5f);
-                    }
-                    
                     btn.setOnClickListener(v -> {
-                        if (!isMyTurn) {
-                            Toast.makeText(GameActivity.this, "Wait for Mafia's turn!", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
                         Toast.makeText(GameActivity.this, "You voted to kill " + player, Toast.LENGTH_SHORT).show();
                         new Thread(() -> {
                             try {
@@ -853,31 +841,17 @@ public class GameActivity extends AppCompatActivity {
             LinearLayout header = new LinearLayout(this);
             header.setOrientation(LinearLayout.VERTICAL);
             TextView title = new TextView(this);
-            title.setText("🏥 DOCTOR TURN - Choose who to PROTECT:");
+            title.setText("🏥 Choose who to PROTECT:");
             title.setTextSize(18);
             title.setTextColor(0xFFFF9800);
             header.addView(title);
             nightActionsContainer.addView(header);
 
-            // Disable buttons if it's not doctor's turn
-            boolean isDoctorsTurn = "DOCTOR".equals(currentNightActionRole);
-            boolean isMyTurn = myRole.isProtector() && isDoctorsTurn;
-
             for (String player : realPlayers) {
                 Button btn = new Button(this);
                 btn.setText("Protect " + player);
                 btn.setBackgroundColor(0xFFFFD700);
-                btn.setEnabled(isMyTurn); // Only enable if it's doctor's turn
-                
-                if (!isMyTurn) {
-                    btn.setAlpha(0.5f);
-                }
-                
                 btn.setOnClickListener(v -> {
-                    if (!isMyTurn) {
-                        Toast.makeText(GameActivity.this, "Wait for Doctor's turn!", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
                     Toast.makeText(GameActivity.this, "You protected " + player, Toast.LENGTH_SHORT).show();
                     new Thread(() -> {
                         try {
@@ -907,32 +881,18 @@ public class GameActivity extends AppCompatActivity {
             LinearLayout header = new LinearLayout(this);
             header.setOrientation(LinearLayout.VERTICAL);
             TextView title = new TextView(this);
-            title.setText("🔍 DETECTIVE TURN - Choose who to INVESTIGATE:");
+            title.setText("🔍 Choose who to INVESTIGATE:");
             title.setTextSize(18);
             title.setTextColor(0xFF2196F3);
             header.addView(title);
             nightActionsContainer.addView(header);
-
-            // Disable buttons if it's not detective's turn
-            boolean isDetectivesTurn = "DETECTIVE".equals(currentNightActionRole);
-            boolean isMyTurn = myRole.getName().equals("DETECTIVE") && isDetectivesTurn;
 
             for (String player : realPlayers) {
                 if (!player.equals(myUsername)) {
                     Button btn = new Button(this);
                     btn.setText("Investigate " + player);
                     btn.setBackgroundColor(0xFF64B5F6);
-                    btn.setEnabled(isMyTurn); // Only enable if it's detective's turn
-                    
-                    if (!isMyTurn) {
-                        btn.setAlpha(0.5f);
-                    }
-                    
                     btn.setOnClickListener(v -> {
-                        if (!isMyTurn) {
-                            Toast.makeText(GameActivity.this, "Wait for Detective's turn!", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
                         // Get the role of investigated player (only host knows)
                         Role investigatedRole = playerRoles.get(player);
                         String roleInfo = investigatedRole != null ? investigatedRole.getName() : "UNKNOWN";
@@ -1067,7 +1027,7 @@ public class GameActivity extends AppCompatActivity {
             if (gamePhase.equals("DAY")) {
                 tvVoteCount.setText("Votes to End Day: " + voteCount + " / " + totalPlayers);
             } else {
-                tvVoteCount.setText("🌙 NIGHT PHASE - " + (currentNightActionRole != null ? currentNightActionRole + "'s turn" : "Waiting..."));
+                tvVoteCount.setText("🌙 NIGHT PHASE - Waiting for actions...");
             }
         } catch (Exception e) {
             System.err.println("❌ ERROR in updateVoteCount: " + e.getMessage());
@@ -1090,73 +1050,6 @@ public class GameActivity extends AppCompatActivity {
             }
         } catch (Exception e) {
             System.err.println("❌ ERROR in updateGamePhaseDisplay: " + e.getMessage());
-            e.printStackTrace();
-        }
-    }
-
-    private void endNightPhase() {
-        try {
-            if (nightPhaseProcessing) return;
-            nightPhaseProcessing = true;
-
-            // Process night phase results
-            if (mafiaTargetForKill != null && !mafiaTargetForKill.equals(doctorProtectedPlayer)) {
-                // Mafia kill successful
-                if (realPlayers.contains(mafiaTargetForKill)) {
-                    realPlayers.remove(mafiaTargetForKill);
-                    totalPlayers = realPlayers.size();
-
-                    mainHandler.post(() -> {
-                        Toast.makeText(this, "💀 " + mafiaTargetForKill + " was killed by Mafia!", Toast.LENGTH_LONG).show();
-                    });
-
-                    new Thread(() -> {
-                        try {
-                            NetworkManager.getInstance().broadcast("PLAYER_ELIMINATED", mafiaTargetForKill);
-                        } catch (Exception e) {
-                            e.printStackTrace();
-                        }
-                    }).start();
-                }
-            } else if (mafiaTargetForKill != null) {
-                mainHandler.post(() -> {
-                    Toast.makeText(this, "🏥 " + mafiaTargetForKill + " was protected by Doctor!", Toast.LENGTH_LONG).show();
-                });
-            }
-
-            // Reset for next day
-            mafiaKillVotes.clear();
-            mafiaTargetForKill = null;
-            doctorProtectedPlayer = null;
-            actionsCompletedNight = 0;
-            totalRolesWithActions = 0;
-            hasActed = false;
-            hasVoted = false;
-            voteCount = 0;
-            playersWhoVoted.clear();
-            eliminationVotes.clear();
-            playerVotedFor.clear();
-            nightPhaseProcessing = false;
-            currentNightActionRole = null;
-
-            mainHandler.post(() -> {
-                gamePhase = "DAY";
-                updateGamePhaseDisplay();
-                refreshPlayerList();
-                btnVoteNight.setEnabled(true);
-                btnSkip.setEnabled(true);
-                Toast.makeText(this, "☀️ MORNING! Back to DAY PHASE ☀️", Toast.LENGTH_LONG).show();
-            });
-
-            new Thread(() -> {
-                try {
-                    NetworkManager.getInstance().broadcast("TRANSITION_TO_DAY", "");
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-            }).start();
-        } catch (Exception e) {
-            System.err.println("❌ ERROR in endNightPhase: " + e.getMessage());
             e.printStackTrace();
         }
     }
