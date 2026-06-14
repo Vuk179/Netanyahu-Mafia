@@ -22,7 +22,6 @@ public class GameActivity extends AppCompatActivity {
     private TextView tvGamePhase;
     private TextView tvVoteCount;
     private TextView tvMyRole;
-    private Button btnVoteNight;
     private Button btnSkip;
 
     private int voteCount = 0;
@@ -45,7 +44,6 @@ public class GameActivity extends AppCompatActivity {
     private Map<String, Integer> eliminationVotes = new HashMap<>();
     private Map<String, String> playerVotedFor = new HashMap<>();
     private Map<String, String> mafiaKillVotes = new HashMap<>();
-    private Map<String, String> ladySilenceVotes = new HashMap<>();
     private String doctorProtectedPlayer = null;
     private String mafiaTargetForKill = null;
     private String ladySilencedPlayer = null;
@@ -64,7 +62,6 @@ public class GameActivity extends AppCompatActivity {
             tvMyUsername = findViewById(R.id.tv_my_username);
             tvGamePhase = findViewById(R.id.tv_game_phase);
             tvVoteCount = findViewById(R.id.tv_vote_count);
-            btnVoteNight = findViewById(R.id.btn_vote_night);
             btnSkip = findViewById(R.id.btn_skip);
 
             // New UI elements
@@ -115,7 +112,7 @@ public class GameActivity extends AppCompatActivity {
     }
 
     private void assignRoles() {
-        // Assign roles: 1/3 Mafia, 1/3 Doctor, 1/6 Lady, rest Town
+        // Assign roles: 1 Mafia, 1 Doctor, 1 Lady, rest Town
         List<Role> roles = new ArrayList<>();
         int mafiaCount=0;
         int doctorCount=0;
@@ -167,66 +164,6 @@ public class GameActivity extends AppCompatActivity {
     }
 
     private void setupButtons() {
-        btnVoteNight.setOnClickListener(v -> {
-            try {
-                if (!gamePhase.equals("DAY")) {
-                    Toast.makeText(this, "Voting only during day phase!", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                // Check if player is silenced
-                if (ladySilencedPlayer != null && ladySilencedPlayer.equals(myUsername)) {
-                    showSilencedDialog();
-                    return;
-                }
-                if (hasVoted) {
-                    Toast.makeText(this, "You already voted to end day!", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-
-                hasVoted = true;
-
-                new Thread(() -> {
-                    try {
-                        if (isHost) {
-                            if (!playersWhoVoted.contains(myUsername)) {
-                                playersWhoVoted.add(myUsername);
-                                voteCount++;
-                            }
-                            NetworkManager.getInstance().broadcast("VOTE_END_DAY", myUsername);
-                            mainHandler.post(this::updateVoteCount);
-                            broadcastVoteCount();
-
-                            // Max votes = alive players - 1 if someone is silenced
-                            int maxVotes = (ladySilencedPlayer != null && realPlayers.contains(ladySilencedPlayer)) ? totalPlayers - 1 : totalPlayers;
-                            if (voteCount >= maxVotes) {
-                                mainHandler.post(() -> {
-                                    transitionToNight();
-                                    new Thread(() -> {
-                                        try {
-                                            NetworkManager.getInstance().broadcast("TRANSITION_TO_NIGHT", "");
-                                        } catch (Exception e) {
-                                            e.printStackTrace();
-                                        }
-                                    }).start();
-                                });
-                            }
-                        } else {
-                            NetworkManager.getInstance().sendMessage("VOTE_END_DAY", myUsername);
-                        }
-                    } catch (Exception e) {
-                        System.err.println("❌ Error sending VOTE_END_DAY: " + e.getMessage());
-                        e.printStackTrace();
-                    }
-                }).start();
-
-                Toast.makeText(this, "You voted to end the day!", Toast.LENGTH_SHORT).show();
-            } catch (Exception e) {
-                System.err.println("❌ ERROR in btnVoteNight: " + e.getMessage());
-                e.printStackTrace();
-                Toast.makeText(GameActivity.this, "Error voting", Toast.LENGTH_SHORT).show();
-            }
-        });
-
         btnSkip.setOnClickListener(v -> {
             try {
                 if (!gamePhase.equals("DAY")) {
@@ -235,7 +172,7 @@ public class GameActivity extends AppCompatActivity {
                 }
                 // Check if player is silenced
                 if (ladySilencedPlayer != null && ladySilencedPlayer.equals(myUsername)) {
-                    showSilencedDialog();
+                    showCannotVoteDialog();
                     return;
                 }
                 if (hasVoted) {
@@ -257,7 +194,7 @@ public class GameActivity extends AppCompatActivity {
                             broadcastVoteCount();
 
                             // Max votes = alive players - 1 if someone is silenced
-                            int maxVotes = (ladySilencedPlayer != null && realPlayers.contains(ladySilencedPlayer)) ? totalPlayers - 1 : totalPlayers;
+                            int maxVotes = totalPlayers;
                             if (voteCount >= maxVotes) {
                                 mainHandler.post(() -> {
                                     transitionToNight();
@@ -336,9 +273,6 @@ public class GameActivity extends AppCompatActivity {
                             break;
                         case "VOTE_ELIMINATE":
                             handleVoteEliminate(data);
-                            break;
-                        case "VOTE_END_DAY":
-                            handleVoteEndDay(data);
                             break;
                         case "VOTE_SKIP":
                             handleVoteSkip(data);
@@ -441,40 +375,6 @@ public class GameActivity extends AppCompatActivity {
         }
     }
 
-    private void handleVoteEndDay(String data) {
-        try {
-            if (isHost) {
-                if (!data.equals(myUsername) && !playersWhoVoted.contains(data)) {
-                    playersWhoVoted.add(data);
-                    voteCount++;
-                    updateVoteCount();
-                    broadcastVoteCount();
-                    Toast.makeText(GameActivity.this, data + " voted to end the day!", Toast.LENGTH_SHORT).show();
-
-                    // Max votes = alive players - 1 if someone is silenced
-                    int maxVotes = (ladySilencedPlayer != null && realPlayers.contains(ladySilencedPlayer)) ? totalPlayers - 1 : totalPlayers;
-                    if (voteCount >= maxVotes) {
-                        mainHandler.post(() -> {
-                            transitionToNight();
-                            new Thread(() -> {
-                                try {
-                                    NetworkManager.getInstance().broadcast("TRANSITION_TO_NIGHT", "");
-                                } catch (Exception e) {
-                                    e.printStackTrace();
-                                }
-                            }).start();
-                        });
-                    }
-                }
-            } else {
-                Toast.makeText(GameActivity.this, data + " voted to end the day!", Toast.LENGTH_SHORT).show();
-            }
-        } catch (Exception e) {
-            System.err.println("❌ ERROR in handleVoteEndDay: " + e.getMessage());
-            e.printStackTrace();
-        }
-    }
-
     private void handleVoteSkip(String data) {
         try {
             if (isHost) {
@@ -485,9 +385,7 @@ public class GameActivity extends AppCompatActivity {
                     broadcastVoteCount();
                     Toast.makeText(GameActivity.this, data + " voted to skip!", Toast.LENGTH_SHORT).show();
 
-                    // Max votes = alive players - 1 if someone is silenced
-                    int maxVotes = (ladySilencedPlayer != null && realPlayers.contains(ladySilencedPlayer)) ? totalPlayers - 1 : totalPlayers;
-                    if (voteCount >= maxVotes) {
+                    if (voteCount >= totalPlayers) {
                         mainHandler.post(() -> {
                             transitionToNight();
                             new Thread(() -> {
@@ -600,12 +498,16 @@ public class GameActivity extends AppCompatActivity {
             String lady = parts[0];
             String silenced_player = parts.length > 1 ? parts[1] : "none";
 
+            // Everyone needs to know who is silenced
+            ladySilencedPlayer = silenced_player;
+            
             if (lady.equals(myUsername) || isHost) {
-                ladySilencedPlayer = silenced_player;
                 Toast.makeText(GameActivity.this, "🤐 Lady has silenced " + silenced_player, Toast.LENGTH_SHORT).show();
             }
 
             if (isHost) {
+                // Broadcast to everyone who is silenced
+                NetworkManager.getInstance().broadcast("UPDATE_SILENCED", silenced_player);
                 actionsCompletedNight++;
                 checkNightPhaseCompletion();
             }
@@ -649,14 +551,6 @@ public class GameActivity extends AppCompatActivity {
         int count = 0;
         for (Role role : playerRoles.values()) {
             if (role.isKiller()) count++;
-        }
-        return count;
-    }
-
-    private int getLadyCount() {
-        int count = 0;
-        for (Role role : playerRoles.values()) {
-            if (role.isSilencer()) count++;
         }
         return count;
     }
@@ -733,8 +627,6 @@ public class GameActivity extends AppCompatActivity {
             mafiaKillVotes.clear();
             mafiaTargetForKill = null;
             doctorProtectedPlayer = null;
-            ladySilenceVotes.clear();
-            ladySilencedPlayer = null;
             actionsCompletedNight = 0;
             totalRolesWithActions = 0;
             hasActed = false;
@@ -749,7 +641,6 @@ public class GameActivity extends AppCompatActivity {
                 gamePhase = "DAY";
                 updateGamePhaseDisplay();
                 refreshPlayerList();
-                btnVoteNight.setEnabled(true);
                 btnSkip.setEnabled(true);
                 Toast.makeText(this, "☀️ MORNING! Back to DAY PHASE ☀️", Toast.LENGTH_LONG).show();
             });
@@ -813,7 +704,6 @@ public class GameActivity extends AppCompatActivity {
             updateGamePhaseDisplay();
             hasVoted = false;
             hasActed = false;
-            btnVoteNight.setEnabled(false);
             btnSkip.setEnabled(false);
 
             // Handle day phase eliminations
@@ -1158,7 +1048,7 @@ public class GameActivity extends AppCompatActivity {
     private void updateVoteCount() {
         try {
             if (gamePhase.equals("DAY")) {
-                tvVoteCount.setText("Votes to End Day: " + voteCount + " / " + totalPlayers);
+                tvVoteCount.setText("Votes to Skip: " + voteCount + " / " + totalPlayers);
             } else {
                 tvVoteCount.setText("🌙 NIGHT PHASE - Waiting for actions...");
             }
@@ -1173,13 +1063,12 @@ public class GameActivity extends AppCompatActivity {
             tvGamePhase.setText("Phase: " + gamePhase);
             if (gamePhase.equals("DAY")) {
                 tvGamePhase.setTextColor(0xFFFFD700);
-                btnVoteNight.setText("☀️ END DAY");
-                btnVoteNight.setEnabled(true);
+                btnSkip.setText("⏭️ SKIP DAY");
                 btnSkip.setEnabled(true);
             } else {
                 tvGamePhase.setTextColor(0xFF4169E1);
-                btnVoteNight.setText("🌙 NIGHT");
-                btnVoteNight.setEnabled(false);
+                btnSkip.setText("🌙 NIGHT");
+                btnSkip.setEnabled(false);
             }
         } catch (Exception e) {
             System.err.println("❌ ERROR in updateGamePhaseDisplay: " + e.getMessage());
