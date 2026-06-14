@@ -193,8 +193,8 @@ public class GameActivity extends AppCompatActivity {
                             mainHandler.post(this::updateVoteCount);
                             broadcastVoteCount();
 
-                            // Max votes = alive players - 1 if someone is silenced
-                            int maxVotes = totalPlayers;
+                            // Calculate max votes needed
+                            int maxVotes = getMaxVotesNeeded();
                             if (voteCount >= maxVotes) {
                                 mainHandler.post(() -> {
                                     transitionToNight();
@@ -223,6 +223,14 @@ public class GameActivity extends AppCompatActivity {
                 Toast.makeText(GameActivity.this, "Error voting", Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    private int getMaxVotesNeeded() {
+        // If someone is silenced, they can't vote, so max needed is totalPlayers - 1
+        if (ladySilencedPlayer != null && !ladySilencedPlayer.isEmpty()) {
+            return totalPlayers - 1;
+        }
+        return totalPlayers;
     }
 
     private void showSilencedDialog() {
@@ -388,7 +396,9 @@ public class GameActivity extends AppCompatActivity {
                     broadcastVoteCount();
                     Toast.makeText(GameActivity.this, data + " voted to skip!", Toast.LENGTH_SHORT).show();
 
-                    if (voteCount >= totalPlayers) {
+                    // Calculate max votes needed
+                    int maxVotes = getMaxVotesNeeded();
+                    if (voteCount >= maxVotes) {
                         mainHandler.post(() -> {
                             transitionToNight();
                             new Thread(() -> {
@@ -598,24 +608,27 @@ public class GameActivity extends AppCompatActivity {
 
     private void checkNightPhaseCompletion() {
         if (isHost && gamePhase.equals("NIGHT")) {
-            // Count how many players have special roles
+            // Count how many players have special roles that are still alive
             int killersCount = 0;
             int protectorsCount = 0;
             int detectivesCount = 0;
             int silencersCount = 0;
 
-            for (Role role : playerRoles.values()) {
-                if (role.isKiller()) killersCount++;
-                if (role.isProtector()) protectorsCount++;
-                if (role.getName().equals("DETECTIVE")) detectivesCount++;
-                if (role.isSilencer()) silencersCount++;
+            for (String player : realPlayers) {
+                Role role = playerRoles.get(player);
+                if (role != null) {
+                    if (role.isKiller()) killersCount++;
+                    if (role.isProtector()) protectorsCount++;
+                    if (role.getName().equals("DETECTIVE")) detectivesCount++;
+                    if (role.isSilencer()) silencersCount++;
+                }
             }
 
             totalRolesWithActions = killersCount + protectorsCount + detectivesCount + silencersCount;
 
             System.out.println("🎯 Actions completed: " + actionsCompletedNight + " / " + totalRolesWithActions);
 
-            // If all have acted or time is up, end night
+            // If all have acted or no one has special roles, end night
             if (actionsCompletedNight >= totalRolesWithActions || totalRolesWithActions == 0) {
                 endNightPhase();
             }
@@ -1078,7 +1091,8 @@ public class GameActivity extends AppCompatActivity {
     private void updateVoteCount() {
         try {
             if (gamePhase.equals("DAY")) {
-                tvVoteCount.setText("Votes to Skip: " + voteCount + " / " + totalPlayers);
+                int maxVotes = getMaxVotesNeeded();
+                tvVoteCount.setText("Votes to Skip: " + voteCount + " / " + maxVotes);
             } else {
                 tvVoteCount.setText("🌙 NIGHT PHASE - Waiting for actions...");
             }
