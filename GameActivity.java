@@ -1,5 +1,6 @@
 package com.example.mafia;
 
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -44,8 +45,10 @@ public class GameActivity extends AppCompatActivity {
     private Map<String, Integer> eliminationVotes = new HashMap<>();
     private Map<String, String> playerVotedFor = new HashMap<>();
     private Map<String, String> mafiaKillVotes = new HashMap<>();
+    private Map<String, String> ladySilenceVotes = new HashMap<>();
     private String doctorProtectedPlayer = null;
     private String mafiaTargetForKill = null;
+    private String ladySilencedPlayer = null;
 
     private Handler mainHandler;
     private NetworkManager.MessageListener gameListener;
@@ -112,13 +115,15 @@ public class GameActivity extends AppCompatActivity {
     }
 
     private void assignRoles() {
-        // Assign roles: 1/3 Mafia, 1/3 Doctor, rest Town
+        // Assign roles: 1/3 Mafia, 1/3 Doctor, 1/6 Lady, rest Town
         List<Role> roles = new ArrayList<>();
         int mafiaCount=0;
         int doctorCount=0;
+        int ladyCount=0;
         if(totalPlayers <=6){
              mafiaCount = 1;
              doctorCount = 1;
+             ladyCount = 1;
         }
 
         for (int i = 0; i < mafiaCount; i++) {
@@ -126,6 +131,9 @@ public class GameActivity extends AppCompatActivity {
         }
         for (int i = 0; i < doctorCount; i++) {
             roles.add(Role.DOCTOR);
+        }
+        for (int i = 0; i < ladyCount; i++) {
+            roles.add(Role.LADY);
         }
         while (roles.size() < totalPlayers) {
             roles.add(Role.TOWN);
@@ -165,6 +173,11 @@ public class GameActivity extends AppCompatActivity {
                     Toast.makeText(this, "Voting only during day phase!", Toast.LENGTH_SHORT).show();
                     return;
                 }
+                // Check if player is silenced
+                if (ladySilencedPlayer != null && ladySilencedPlayer.equals(myUsername)) {
+                    showSilencedDialog();
+                    return;
+                }
                 if (hasVoted) {
                     Toast.makeText(this, "You already voted to end day!", Toast.LENGTH_SHORT).show();
                     return;
@@ -183,7 +196,9 @@ public class GameActivity extends AppCompatActivity {
                             mainHandler.post(this::updateVoteCount);
                             broadcastVoteCount();
 
-                            if (voteCount >= totalPlayers) {
+                            // Max votes = alive players - 1 if someone is silenced
+                            int maxVotes = (ladySilencedPlayer != null && realPlayers.contains(ladySilencedPlayer)) ? totalPlayers - 1 : totalPlayers;
+                            if (voteCount >= maxVotes) {
                                 mainHandler.post(() -> {
                                     transitionToNight();
                                     new Thread(() -> {
@@ -218,6 +233,11 @@ public class GameActivity extends AppCompatActivity {
                     Toast.makeText(this, "Can only skip during day phase!", Toast.LENGTH_SHORT).show();
                     return;
                 }
+                // Check if player is silenced
+                if (ladySilencedPlayer != null && ladySilencedPlayer.equals(myUsername)) {
+                    showSilencedDialog();
+                    return;
+                }
                 if (hasVoted) {
                     Toast.makeText(this, "You already voted!", Toast.LENGTH_SHORT).show();
                     return;
@@ -236,7 +256,9 @@ public class GameActivity extends AppCompatActivity {
                             mainHandler.post(this::updateVoteCount);
                             broadcastVoteCount();
 
-                            if (voteCount >= totalPlayers) {
+                            // Max votes = alive players - 1 if someone is silenced
+                            int maxVotes = (ladySilencedPlayer != null && realPlayers.contains(ladySilencedPlayer)) ? totalPlayers - 1 : totalPlayers;
+                            if (voteCount >= maxVotes) {
                                 mainHandler.post(() -> {
                                     transitionToNight();
                                     new Thread(() -> {
@@ -264,6 +286,24 @@ public class GameActivity extends AppCompatActivity {
                 Toast.makeText(GameActivity.this, "Error voting", Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    private void showSilencedDialog() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setMessage("Don't say a word, the Lady has silenced you.")
+                .setPositiveButton("Ok", (dialog, id) -> {
+                    dialog.dismiss();
+                })
+                .show();
+    }
+
+    private void showCannotVoteDialog() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setMessage("You are silenced and can't vote this round.")
+                .setPositiveButton("Ok", (dialog, id) -> {
+                    dialog.dismiss();
+                })
+                .show();
     }
 
     private void setupNetworkListener() {
@@ -317,6 +357,9 @@ public class GameActivity extends AppCompatActivity {
                             break;
                         case "DETECTIVE_INVESTIGATE":
                             handleDetectiveInvestigate(data);
+                            break;
+                        case "LADY_SILENCE":
+                            handleLadySilence(data);
                             break;
                         case "NIGHT_PHASE_END":
                             handleNightPhaseEnd();
@@ -408,7 +451,9 @@ public class GameActivity extends AppCompatActivity {
                     broadcastVoteCount();
                     Toast.makeText(GameActivity.this, data + " voted to end the day!", Toast.LENGTH_SHORT).show();
 
-                    if (voteCount >= totalPlayers) {
+                    // Max votes = alive players - 1 if someone is silenced
+                    int maxVotes = (ladySilencedPlayer != null && realPlayers.contains(ladySilencedPlayer)) ? totalPlayers - 1 : totalPlayers;
+                    if (voteCount >= maxVotes) {
                         mainHandler.post(() -> {
                             transitionToNight();
                             new Thread(() -> {
@@ -440,7 +485,9 @@ public class GameActivity extends AppCompatActivity {
                     broadcastVoteCount();
                     Toast.makeText(GameActivity.this, data + " voted to skip!", Toast.LENGTH_SHORT).show();
 
-                    if (voteCount >= totalPlayers) {
+                    // Max votes = alive players - 1 if someone is silenced
+                    int maxVotes = (ladySilencedPlayer != null && realPlayers.contains(ladySilencedPlayer)) ? totalPlayers - 1 : totalPlayers;
+                    if (voteCount >= maxVotes) {
                         mainHandler.post(() -> {
                             transitionToNight();
                             new Thread(() -> {
@@ -547,6 +594,27 @@ public class GameActivity extends AppCompatActivity {
         }
     }
 
+    private void handleLadySilence(String data) {
+        try {
+            String[] parts = data.split("\\|");
+            String lady = parts[0];
+            String silenced_player = parts.length > 1 ? parts[1] : "none";
+
+            if (lady.equals(myUsername) || isHost) {
+                ladySilencedPlayer = silenced_player;
+                Toast.makeText(GameActivity.this, "🤐 Lady has silenced " + silenced_player, Toast.LENGTH_SHORT).show();
+            }
+
+            if (isHost) {
+                actionsCompletedNight++;
+                checkNightPhaseCompletion();
+            }
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in handleLadySilence: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
     private void handleNightPhaseEnd() {
         mainHandler.post(this::endNightPhase);
     }
@@ -585,6 +653,14 @@ public class GameActivity extends AppCompatActivity {
         return count;
     }
 
+    private int getLadyCount() {
+        int count = 0;
+        for (Role role : playerRoles.values()) {
+            if (role.isSilencer()) count++;
+        }
+        return count;
+    }
+
     private void broadcastVoteCount() {
         if (isHost) {
             new Thread(() -> {
@@ -603,14 +679,16 @@ public class GameActivity extends AppCompatActivity {
             int killersCount = 0;
             int protectorsCount = 0;
             int detectivesCount = 0;
+            int silencersCount = 0;
 
             for (Role role : playerRoles.values()) {
                 if (role.isKiller()) killersCount++;
                 if (role.isProtector()) protectorsCount++;
                 if (role.getName().equals("DETECTIVE")) detectivesCount++;
+                if (role.isSilencer()) silencersCount++;
             }
 
-            totalRolesWithActions = killersCount + protectorsCount + detectivesCount;
+            totalRolesWithActions = killersCount + protectorsCount + detectivesCount + silencersCount;
 
             System.out.println("🎯 Actions completed: " + actionsCompletedNight + " / " + totalRolesWithActions);
 
@@ -655,6 +733,8 @@ public class GameActivity extends AppCompatActivity {
             mafiaKillVotes.clear();
             mafiaTargetForKill = null;
             doctorProtectedPlayer = null;
+            ladySilenceVotes.clear();
+            ladySilencedPlayer = null;
             actionsCompletedNight = 0;
             totalRolesWithActions = 0;
             hasActed = false;
@@ -770,6 +850,8 @@ public class GameActivity extends AppCompatActivity {
                 showDoctorProtectOptions();
             } else if (myRole.getName().equals("DETECTIVE")) {
                 showDetectiveInvestigateOptions();
+            } else if (myRole.isSilencer()) {
+                showLadySilenceOptions();
             }
 
             // Initialize action counter for this night
@@ -921,6 +1003,46 @@ public class GameActivity extends AppCompatActivity {
         }
     }
 
+    private void showLadySilenceOptions() {
+        try {
+            nightActionsContainer.removeAllViews();
+
+            LinearLayout header = new LinearLayout(this);
+            header.setOrientation(LinearLayout.VERTICAL);
+            TextView title = new TextView(this);
+            title.setText("🤐 Choose who to SILENCE:");
+            title.setTextSize(18);
+            title.setTextColor(0xFFFF1493);
+            header.addView(title);
+            nightActionsContainer.addView(header);
+
+            for (String player : realPlayers) {
+                Button btn = new Button(this);
+                btn.setText("Silence " + player);
+                btn.setBackgroundColor(0xFFFF69B4);
+                btn.setOnClickListener(v -> {
+                    Toast.makeText(GameActivity.this, "You silenced " + player, Toast.LENGTH_SHORT).show();
+                    new Thread(() -> {
+                        try {
+                            NetworkManager.getInstance().broadcast("LADY_SILENCE", myUsername + "|" + player);
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                        }
+                    }).start();
+                    hasActed = true;
+                    btn.setEnabled(false);
+                    btn.setAlpha(0.5f);
+                });
+                nightActionsContainer.addView(btn);
+            }
+
+            playersContainer.addView(nightActionsContainer);
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in showLadySilenceOptions: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
     private void refreshPlayerList() {
         try {
             playersContainer.removeAllViews();
@@ -934,6 +1056,11 @@ public class GameActivity extends AppCompatActivity {
 
                 if (isMe) {
                     displayName += isHost ? " (You - Host)" : " (You)";
+                }
+
+                // Add silenced indicator
+                if (ladySilencedPlayer != null && ladySilencedPlayer.equals(player)) {
+                    displayName += " 🤐 [SILENCED]";
                 }
 
                 int votes = eliminationVotes.getOrDefault(player, 0);
@@ -986,6 +1113,12 @@ public class GameActivity extends AppCompatActivity {
 
                 btnAction.setOnClickListener(v -> {
                     try {
+                        // Check if player is silenced
+                        if (ladySilencedPlayer != null && ladySilencedPlayer.equals(myUsername)) {
+                            showCannotVoteDialog();
+                            return;
+                        }
+
                         Toast.makeText(GameActivity.this, "You voted to eliminate " + playerName + "! 🗳️", Toast.LENGTH_SHORT).show();
                         String voteMessage = myUsername + "|" + playerName;
 
