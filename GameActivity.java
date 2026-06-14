@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -47,6 +48,12 @@ public class GameActivity extends AppCompatActivity {
     private String doctorProtectedPlayer = null;
     private String mafiaTargetForKill = null;
     private String ladySilencedPlayer = null;
+
+    // Reporter variables
+    private List<String> reporterSelectedPlayers = new ArrayList<>();
+    private String reporterInvestigationResult = null;
+    private String reporterPlayer1 = null;
+    private String reporterPlayer2 = null;
 
     private Handler mainHandler;
     private NetworkManager.MessageListener gameListener;
@@ -112,15 +119,17 @@ public class GameActivity extends AppCompatActivity {
     }
 
     private void assignRoles() {
-        // Assign roles: 1 Mafia, 1 Doctor, 1 Lady, rest Town
+        // Assign roles: 1 Mafia, 1 Doctor, 1 Lady, 1 Reporter, rest Town
         List<Role> roles = new ArrayList<>();
         int mafiaCount=0;
         int doctorCount=0;
         int ladyCount=0;
+        int reporterCount=0;
         if(totalPlayers <=6){
              mafiaCount = 1;
              doctorCount = 1;
              ladyCount = 1;
+             reporterCount = 1;
         }
 
         for (int i = 0; i < mafiaCount; i++) {
@@ -131,6 +140,9 @@ public class GameActivity extends AppCompatActivity {
         }
         for (int i = 0; i < ladyCount; i++) {
             roles.add(Role.LADY);
+        }
+        for (int i = 0; i < reporterCount; i++) {
+            roles.add(Role.REPORTER);
         }
         while (roles.size() < totalPlayers) {
             roles.add(Role.TOWN);
@@ -305,6 +317,9 @@ public class GameActivity extends AppCompatActivity {
                             break;
                         case "UPDATE_SILENCED":
                             handleUpdateSilenced(data);
+                            break;
+                        case "REPORTER_CHECK":
+                            handleReporterCheck(data);
                             break;
                         case "NIGHT_PHASE_END":
                             handleNightPhaseEnd();
@@ -559,6 +574,31 @@ public class GameActivity extends AppCompatActivity {
         }
     }
 
+    private void handleReporterCheck(String data) {
+        try {
+            String[] parts = data.split("\\|");
+            String reporter = parts[0];
+            String player1 = parts.length > 1 ? parts[1] : "unknown";
+            String player2 = parts.length > 2 ? parts[2] : "unknown";
+            String result = parts.length > 3 ? parts[3] : "unknown";
+
+            // Store result for reporter
+            if (reporter.equals(myUsername)) {
+                reporterPlayer1 = player1;
+                reporterPlayer2 = player2;
+                reporterInvestigationResult = result;
+            }
+
+            if (isHost) {
+                actionsCompletedNight++;
+                checkNightPhaseCompletion();
+            }
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in handleReporterCheck: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
     private void handleNightPhaseEnd() {
         mainHandler.post(this::endNightPhase);
     }
@@ -631,6 +671,7 @@ public class GameActivity extends AppCompatActivity {
             int protectorsCount = 0;
             int detectivesCount = 0;
             int silencersCount = 0;
+            int reportersCount = 0;
 
             for (String player : realPlayers) {
                 Role role = playerRoles.get(player);
@@ -639,10 +680,11 @@ public class GameActivity extends AppCompatActivity {
                     if (role.isProtector()) protectorsCount++;
                     if (role.getName().equals("DETECTIVE")) detectivesCount++;
                     if (role.isSilencer()) silencersCount++;
+                    if (role.isReporter()) reportersCount++;
                 }
             }
 
-            totalRolesWithActions = killersCount + protectorsCount + detectivesCount + silencersCount;
+            totalRolesWithActions = killersCount + protectorsCount + detectivesCount + silencersCount + reportersCount;
 
             System.out.println("🎯 Actions completed: " + actionsCompletedNight + " / " + totalRolesWithActions);
 
@@ -684,10 +726,15 @@ public class GameActivity extends AppCompatActivity {
             }
 
             // Reset for next day - DO NOT RESET SILENCED PLAYER (persists across day phases)
+            // RESET Reporter results at end of day
             mafiaKillVotes.clear();
             mafiaTargetForKill = null;
             doctorProtectedPlayer = null;
             // ladySilencedPlayer is NOT reset - it persists to the next day phase
+            reporterInvestigationResult = null;
+            reporterPlayer1 = null;
+            reporterPlayer2 = null;
+            reporterSelectedPlayers.clear();
             actionsCompletedNight = 0;
             totalRolesWithActions = 0;
             hasActed = false;
@@ -803,6 +850,8 @@ public class GameActivity extends AppCompatActivity {
                 showDetectiveInvestigateOptions();
             } else if (myRole.isSilencer()) {
                 showLadySilenceOptions();
+            } else if (myRole.isReporter()) {
+                showReporterCheckOptions();
             }
 
             // Initialize action counter for this night
@@ -994,12 +1043,172 @@ public class GameActivity extends AppCompatActivity {
         }
     }
 
+    private void showReporterCheckOptions() {
+        try {
+            nightActionsContainer.removeAllViews();
+
+            LinearLayout header = new LinearLayout(this);
+            header.setOrientation(LinearLayout.VERTICAL);
+            TextView title = new TextView(this);
+            title.setText("📋 Select 2 players to CHECK (max 2):");
+            title.setTextSize(18);
+            title.setTextColor(0xFF00BFFF);
+            header.addView(title);
+            nightActionsContainer.addView(header);
+
+            // Add checkboxes for player selection
+            for (String player : realPlayers) {
+                if (!player.equals(myUsername)) {
+                    CheckBox checkbox = new CheckBox(this);
+                    checkbox.setText(player);
+                    checkbox.setTextSize(16);
+                    checkbox.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                        if (isChecked) {
+                            if (reporterSelectedPlayers.size() < 2) {
+                                reporterSelectedPlayers.add(player);
+                            } else {
+                                checkbox.setChecked(false);
+                                Toast.makeText(GameActivity.this, "You can only select 2 players!", Toast.LENGTH_SHORT).show();
+                            }
+                        } else {
+                            reporterSelectedPlayers.remove(player);
+                        }
+                    });
+                    nightActionsContainer.addView(checkbox);
+                }
+            }
+
+            // Add submit button
+            Button btnSubmit = new Button(this);
+            btnSubmit.setText("📤 SUBMIT");
+            btnSubmit.setBackgroundColor(0xFF00BFFF);
+            btnSubmit.setTextColor(0xFFFFFFFF);
+            btnSubmit.setEnabled(false); // Initially disabled
+            
+            btnSubmit.setOnClickListener(v -> {
+                if (reporterSelectedPlayers.size() == 2) {
+                    String player1 = reporterSelectedPlayers.get(0);
+                    String player2 = reporterSelectedPlayers.get(1);
+                    
+                    // Determine if they are on same team
+                    Role role1 = playerRoles.get(player1);
+                    Role role2 = playerRoles.get(player2);
+                    
+                    boolean isSameTeam = false;
+                    if (role1 != null && role2 != null) {
+                        boolean player1IsRedTeam = role1.isRedTeam();
+                        boolean player2IsRedTeam = role2.isRedTeam();
+                        isSameTeam = player1IsRedTeam == player2IsRedTeam;
+                    }
+                    
+                    String result = isSameTeam ? "SAME_TEAM" : "DIFFERENT_TEAM";
+                    reporterInvestigationResult = result;
+                    
+                    Toast.makeText(GameActivity.this, "✓ You checked " + player1 + " and " + player2, Toast.LENGTH_SHORT).show();
+                    
+                    new Thread(() -> {
+                        try {
+                            NetworkManager.getInstance().broadcast("REPORTER_CHECK", myUsername + "|" + player1 + "|" + player2 + "|" + result);
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                        }
+                    }).start();
+                    
+                    hasActed = true;
+                    btnSubmit.setEnabled(false);
+                    btnSubmit.setAlpha(0.5f);
+                }
+            });
+
+            // Monitor checkbox selections to enable/disable submit button
+            for (int i = 0; i < nightActionsContainer.getChildCount(); i++) {
+                if (nightActionsContainer.getChildAt(i) instanceof CheckBox) {
+                    CheckBox cb = (CheckBox) nightActionsContainer.getChildAt(i);
+                    cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                        btnSubmit.setEnabled(reporterSelectedPlayers.size() == 2);
+                        if (reporterSelectedPlayers.size() == 2) {
+                            btnSubmit.setAlpha(1.0f);
+                        } else {
+                            btnSubmit.setAlpha(0.5f);
+                        }
+                    });
+                }
+            }
+
+            nightActionsContainer.addView(btnSubmit);
+
+            // Add result view button (shown after submission on DAY phase)
+            Button btnViewResult = new Button(this);
+            btnViewResult.setText("👁️ VIEW RESULT");
+            btnViewResult.setBackgroundColor(0xFF6DB3F2);
+            btnViewResult.setTextColor(0xFFFFFFFF);
+            btnViewResult.setEnabled(false); // Only enabled during day phase
+            
+            btnViewResult.setOnClickListener(v -> {
+                if (reporterInvestigationResult != null) {
+                    String message = "Players checked: " + (reporterPlayer1 != null ? reporterPlayer1 : "?") + " and " + 
+                                    (reporterPlayer2 != null ? reporterPlayer2 : "?") + "\n";
+                    
+                    if ("SAME_TEAM".equals(reporterInvestigationResult)) {
+                        message += "✓ These players ARE on the same team";
+                    } else {
+                        message += "✗ These players are NOT on the same team";
+                    }
+                    
+                    AlertDialog.Builder builder = new AlertDialog.Builder(GameActivity.this);
+                    builder.setTitle("📋 Investigation Result")
+                            .setMessage(message)
+                            .setPositiveButton("Ok", (dialog, id) -> {
+                                dialog.dismiss();
+                            })
+                            .show();
+                } else {
+                    Toast.makeText(GameActivity.this, "No investigation result yet", Toast.LENGTH_SHORT).show();
+                }
+            });
+
+            nightActionsContainer.addView(btnViewResult);
+
+            playersContainer.addView(nightActionsContainer);
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in showReporterCheckOptions: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
     private void refreshPlayerList() {
         try {
             playersContainer.removeAllViews();
 
             // Add role display at top
             playersContainer.addView(tvMyRole);
+
+            // Add Reporter view result button if Reporter and in DAY phase
+            if (myRole.isReporter() && gamePhase.equals("DAY") && reporterInvestigationResult != null) {
+                Button btnViewReporterResult = new Button(this);
+                btnViewReporterResult.setText("👁️ VIEW LAST NIGHT RESULT");
+                btnViewReporterResult.setBackgroundColor(0xFF6DB3F2);
+                btnViewReporterResult.setTextColor(0xFFFFFFFF);
+                btnViewReporterResult.setOnClickListener(v -> {
+                    String message = "Players checked: " + (reporterPlayer1 != null ? reporterPlayer1 : "?") + " and " + 
+                                    (reporterPlayer2 != null ? reporterPlayer2 : "?") + "\n\n";
+                    
+                    if ("SAME_TEAM".equals(reporterInvestigationResult)) {
+                        message += "✓ These players ARE on the same team";
+                    } else {
+                        message += "✗ These players are NOT on the same team";
+                    }
+                    
+                    AlertDialog.Builder builder = new AlertDialog.Builder(GameActivity.this);
+                    builder.setTitle("📋 Last Night Investigation")
+                            .setMessage(message)
+                            .setPositiveButton("Ok", (dialog, id) -> {
+                                dialog.dismiss();
+                            })
+                            .show();
+                });
+                playersContainer.addView(btnViewReporterResult);
+            }
 
             for (String player : realPlayers) {
                 String displayName = player;
