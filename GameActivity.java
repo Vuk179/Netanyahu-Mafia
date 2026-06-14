@@ -191,7 +191,7 @@ public class GameActivity extends AppCompatActivity {
                             }
                             NetworkManager.getInstance().broadcast("VOTE_SKIP", myUsername);
                             mainHandler.post(this::updateVoteCount);
-                            broadcastVoteCount();
+                            broadcastVoteCountWithMaxVotes();
 
                             // Calculate max votes needed
                             int maxVotes = getMaxVotesNeeded();
@@ -393,7 +393,7 @@ public class GameActivity extends AppCompatActivity {
                     playersWhoVoted.add(data);
                     voteCount++;
                     updateVoteCount();
-                    broadcastVoteCount();
+                    broadcastVoteCountWithMaxVotes();
                     Toast.makeText(GameActivity.this, data + " voted to skip!", Toast.LENGTH_SHORT).show();
 
                     // Calculate max votes needed
@@ -425,6 +425,7 @@ public class GameActivity extends AppCompatActivity {
             String[] parts = data.split("\\|");
             int newVoteCount = Integer.parseInt(parts[0]);
             int total = Integer.parseInt(parts[1]);
+            int maxNeeded = Integer.parseInt(parts[2]);
 
             voteCount = newVoteCount;
             totalPlayers = total;
@@ -525,6 +526,8 @@ public class GameActivity extends AppCompatActivity {
             if (isHost) {
                 actionsCompletedNight++;
                 checkNightPhaseCompletion();
+                // Broadcast to all players about the silenced status
+                broadcastSilencedStatus(silenced_player);
             }
             
             // Update player list to show silenced status
@@ -594,11 +597,26 @@ public class GameActivity extends AppCompatActivity {
         return count;
     }
 
-    private void broadcastVoteCount() {
+    private void broadcastVoteCountWithMaxVotes() {
         if (isHost) {
             new Thread(() -> {
                 try {
-                    NetworkManager.getInstance().broadcast("VOTE_COUNT_UPDATE", voteCount + "|" + totalPlayers);
+                    int maxVotes = getMaxVotesNeeded();
+                    NetworkManager.getInstance().broadcast("VOTE_COUNT_UPDATE", voteCount + "|" + totalPlayers + "|" + maxVotes);
+                    System.out.println("📊 Broadcasted votes: " + voteCount + " / " + maxVotes);
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            }).start();
+        }
+    }
+
+    private void broadcastSilencedStatus(String silencedPlayer) {
+        if (isHost) {
+            new Thread(() -> {
+                try {
+                    NetworkManager.getInstance().broadcast("UPDATE_SILENCED", silencedPlayer);
+                    System.out.println("🤐 Broadcasted silenced player: " + silencedPlayer);
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
