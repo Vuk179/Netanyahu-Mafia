@@ -295,6 +295,9 @@ public class GameActivity extends AppCompatActivity {
                         case "LADY_SILENCE":
                             handleLadySilence(data);
                             break;
+                        case "UPDATE_SILENCED":
+                            handleUpdateSilenced(data);
+                            break;
                         case "NIGHT_PHASE_END":
                             handleNightPhaseEnd();
                             break;
@@ -498,21 +501,47 @@ public class GameActivity extends AppCompatActivity {
             String lady = parts[0];
             String silenced_player = parts.length > 1 ? parts[1] : "none";
 
-            // Everyone needs to know who is silenced
+            // Broadcast to ALL players who is silenced
             ladySilencedPlayer = silenced_player;
             
-            if (lady.equals(myUsername) || isHost) {
-                Toast.makeText(GameActivity.this, "🤐 Lady has silenced " + silenced_player, Toast.LENGTH_SHORT).show();
+            // Show toast to everyone
+            Toast.makeText(GameActivity.this, "🤐 Lady has silenced " + silenced_player, Toast.LENGTH_SHORT).show();
+
+            // If I'm the silenced player, show a special dialog
+            if (silenced_player.equals(myUsername)) {
+                showSilencedDialog();
             }
 
             if (isHost) {
-                // Broadcast to everyone who is silenced
-                NetworkManager.getInstance().broadcast("UPDATE_SILENCED", silenced_player);
                 actionsCompletedNight++;
                 checkNightPhaseCompletion();
             }
+            
+            // Update player list to show silenced status
+            refreshPlayerList();
         } catch (Exception e) {
             System.err.println("❌ ERROR in handleLadySilence: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    private void handleUpdateSilenced(String data) {
+        try {
+            // This handler receives the silenced player info from host
+            ladySilencedPlayer = data;
+            
+            // Show notification to all players
+            Toast.makeText(GameActivity.this, "🤐 Someone has been silenced!", Toast.LENGTH_SHORT).show();
+            
+            // If I'm the silenced player, show the dialog
+            if (data.equals(myUsername)) {
+                showSilencedDialog();
+            }
+            
+            // Update player list to reflect silenced status
+            refreshPlayerList();
+        } catch (Exception e) {
+            System.err.println("❌ ERROR in handleUpdateSilenced: " + e.getMessage());
             e.printStackTrace();
         }
     }
@@ -627,6 +656,7 @@ public class GameActivity extends AppCompatActivity {
             mafiaKillVotes.clear();
             mafiaTargetForKill = null;
             doctorProtectedPlayer = null;
+            ladySilencedPlayer = null;  // RESET SILENCED PLAYER FOR NEW DAY
             actionsCompletedNight = 0;
             totalRolesWithActions = 0;
             hasActed = false;
