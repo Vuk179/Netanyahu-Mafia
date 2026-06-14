@@ -36,7 +36,7 @@ public class GameActivity extends AppCompatActivity {
     private int actionsCompletedNight = 0;
     private int totalRolesWithActions = 0;
     private boolean nightPhaseProcessing = false;
-    private static final int NIGHT_PHASE_DURATION = 30000; // 30 seconds max
+    private static final int NIGHT_PHASE_DURATION = 15000; // 15 seconds max
 
     private List<String> realPlayers = new ArrayList<>();
     private Map<String, Role> playerRoles = new HashMap<>();
@@ -683,11 +683,11 @@ public class GameActivity extends AppCompatActivity {
                 });
             }
 
-            // Reset for next day
+            // Reset for next day - DO NOT RESET SILENCED PLAYER (persists across day phases)
             mafiaKillVotes.clear();
             mafiaTargetForKill = null;
             doctorProtectedPlayer = null;
-            ladySilencedPlayer = null;  // RESET SILENCED PLAYER FOR NEW DAY
+            // ladySilencedPlayer is NOT reset - it persists to the next day phase
             actionsCompletedNight = 0;
             totalRolesWithActions = 0;
             hasActed = false;
